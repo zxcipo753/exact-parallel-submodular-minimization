@@ -1,16 +1,12 @@
 #!/usr/bin/env python3
-"""Finite counterexample search for Exact Parallel Submodular Function Minimization. Python 3.8+, standard library.
-Run with no arguments for a one-minute budget. --seconds 3 gives a smoke test.
-Fractions and Python integers cover the discrete core. Analytic estimates are
-stress tested, never certified by this script. No file or network I/O.
-Gaussian and matrix tests adapted from the Peng-Wu Gaussian frame companion
-(https://doi.org/10.5281/zenodo.25423143). The SFM tests are specific to this paper.
+"""Finite adversarial checks. Python 3.8+, standard library, deterministic workloads.
+The rescaled Gaussian experiments adapt the shrinking-frame tests of Peng and Wu
+(doi:10.5281/zenodo.25423143). No external modules or input files are used.
+These tests do not run the asymptotic algorithm or certify the analytic proof.
 """
 
 import itertools
-import time
 from collections import Counter
-import argparse
 import math
 import random
 from fractions import Fraction as Rat
@@ -185,543 +181,324 @@ def exact_polynomial():
     print("rational Gaussian identities passed, centered fourth moment =", actual)
 
 
-def temperatures_and_prox(rng):
-    # Exact sign-sensitive primal/dual drift using an affine objective
-    # minimized over a box. The local ball is inactive in this test.
-    x = (Rat(1, 4), Rat(1, 3))
-    v = (Rat(1, 5), Rat(1, 2))
-    z = (Rat(-1), Rat(1))
-    t, w = Rat(1, 3), Rat(3, 2)
-    g = (Rat(1, 2), Rat(-2, 3))
-    w1 = w / (1 - t)
-    y = add(mul(1 - t, x), mul(t, v))
-    s = mul(-w1 * t * t, g)
-    x1 = add(y, s)
-    v1 = add(v, mul(1 / t, s))
+def rounding_core():
+    # Exact Bernstein polynomials on small rational test intervals.
+    for degree in [1, 4, 9, 16, 25, 64]:
+        U, lo, hi = 10, Rat(1, 8), Rat(15, 4)
+        clip = lambda t: max(lo, min(hi, t))
+        for i in range(41):
+            x = Rat(i, 40)
+            mass = [
+                math.comb(degree, k) * x**k * (1 - x) ** (degree - k)
+                for k in range(degree + 1)
+            ]
+            support = [U * (Rat(2 * k, degree) - 1) for k in range(degree + 1)]
+            require(sum(mass) == 1 and dot(mass, support) == U * (2 * x - 1))
+            var = dot(mass, [(t - U * (2 * x - 1)) ** 2 for t in support])
+            require(var == 4 * U**2 * x * (1 - x) / degree)
+            ans = dot(mass, [clip(t) for t in support])
+            require(lo <= ans <= hi and (ans - clip(U * (2 * x - 1))) ** 2 <= var)
+            STATS["bernstein"] += 1
+    # Total variation bound for cumulating rounded probabilities.
+    for bits0 in [8, 12, 16]:
+        N0 = 2**bits0
+        raw = [Rat(k * k + 2, 3 * k + 1) for k in range(1, 20)]
+        total = sum(raw)
+        cdf, prev = Rat(0), Rat(0)
+        variation = Rat(0)
+        for p in raw:
+            cdf += p / total
+            nxt = Rat(int(cdf * N0), N0)
+            require(prev <= nxt <= 1)
+            variation += abs(p / total - (nxt - prev))
+            prev = nxt
+        require(prev == 1 and variation <= Rat(len(raw) * 2, N0))
+    # As in Appendix A5, approximate Bernstein coefficients before powers.
+    # The example is an exact matrix test, with a rational eigenbasis.
+    rot = (Rat(3, 5), Rat(-4, 5), Rat(4, 5), Rat(3, 5))
 
-    def V(a, b, c):
-        return c * dot(g, sub(a, z)) + dot(sub(b, z), sub(b, z)) / 2
+    def diag(x, y):
+        return mm(mm(rot, (x, 0, 0, y)), tp(rot))
 
-    deduction = dot(s, s) / (2 * t * t)
-    require(V(x1, v1, w1) + deduction == V(x, v, w) and deduction > 0)
-    require(
-        V(x1, sub(v, mul(1 / t, s)), w1) + deduction > V(x, v, w),
-        "wrong dual sign undetected",
+    X = diag(Rat(1, 5), Rat(7, 8))
+    for j in (2, 8, 36, 72):
+        coef = [min(Rat(1), max(Rat(0), 4 * Rat(k, j) - 2)) for k in range(j + 1)]
+        big = [mul(c, I) for c in coef]
+        while len(big) > 1:
+            big = [add(mm(sub(I, X), u), mm(X, v)) for u, v in zip(big, big[1:])]
+
+        def bern(t):
+            return sum(
+                a * math.comb(j, k) * t**k * (1 - t) ** (j - k)
+                for k, a in enumerate(coef)
+            )
+
+        require(big[0] == diag(bern(Rat(1, 5)), bern(Rat(7, 8))))
+        require(all(v.denominator.bit_length() <= 16 * j + 20 for v in big[0]))
+    for i in range(-24, 25):
+        x = Rat(i, 3)
+        deg = 120
+        v = sum(x**k / math.factorial(k) for k in range(deg + 1))
+        require(2 * abs(x) ** (deg + 1) / math.factorial(deg + 1) < Rat(1, 2**150))
+        close(float(v), math.exp(x), 1e-14)
+        y = Rat(48 + i, 32)
+        t = (y - 1) / (y + 1)
+        logy = 2 * sum(t ** (2 * k + 1) / (2 * k + 1) for k in range(80))
+        close(float(logy), math.log(y.numerator / y.denominator), 1e-14)
+
+    # A negative pivot and a zero diagonal with nonzero row must be rejected.
+    def psd(a, b, c):
+        if a < 0 or c < 0:
+            return False
+        if a == 0:
+            return b == 0
+        return c - b * b / a >= 0
+
+    for x, y, z in itertools.product(range(-3, 7), repeat=3):
+        a, b, c = Rat(x, 3), Rat(y, 4), Rat(z, 5)
+        require(psd(a, b, c) == (a >= 0 and c >= 0 and a * c >= b * b))
+        for R in (1, 2, 4):
+            u, v = abs(a), abs(b)
+            require(
+                ((R * R - u - v) >= 0 and (R * R - u - v) ** 2 >= 4 * u * v)
+                == (math.sqrt(u) + math.sqrt(v) <= R + 1e-12)
+            )
+            STATS["guard_arithmetic"] += 1
+    # Rounding only the squared inequality would accept an oversized frame.
+    require((1 - 9 - 0) ** 2 >= 0 and 1 - 9 - 0 < 0)
+
+    # Truncated clipped scalar and normal grids compared with exact cell
+    # integrals in floating point, including the boundary of the tilt.
+    def phi(z):
+        return math.exp(-z * z / 2) / math.sqrt(2 * math.pi)
+
+    def cdf(z):
+        return (1 + math.erf(z / math.sqrt(2))) / 2
+
+    def mass(x, y, L):
+        if not L:
+            return cdf(y) - cdf(x)
+        a = max(-L, x)
+        b = min(y, L)
+        mid = (cdf(b) - cdf(a) + (phi(a) - phi(b)) / L) if a < b else 0
+        return mid + 2 * max(0, cdf(y) - cdf(max(x, L)))
+
+    for L in (0, 2, 4):
+        for bits0 in range(2, 9):
+            h = 2.0**-bits0
+            left = [-8 + k * h for k in range(int(16 / h))]
+            vals = [
+                h * phi(x + h / 2) * (1 + min(1, max(-1, (x + h / 2) / L)) if L else 1)
+                for x in left
+            ]
+            dy = 1 << (3 * bits0)
+            a = old = 0
+            error = 0
+            total = math.fsum(vals)
+            for x, v in zip(left, vals):
+                a += v
+                new = dy if x == left[-1] else min(dy, math.floor(a / total * dy))
+                error += abs((new - old) / dy - mass(x, x + h, L))
+                require(new >= old)
+                old = new
+            require(old == dy and error < 3 * h)
+            STATS["grid_laws"] += 1
+
+
+def sym(A):
+    return mul(0.5, add(A, tp(A)))
+
+
+def exponential(A):
+    t = 0.5 * tr(A)
+    b = math.hypot(0.5 * (A[0] - A[3]), A[1])
+    return mul(
+        math.exp(t),
+        add(mul(math.cosh(b), I), mul(math.sinh(b) / b if b else 1, sub(A, mul(t, I)))),
     )
-    # Perturb the displacement and compare after projecting, even on
-    # a saturated face where the unprojected norm is very large.
-    clip = lambda z: max(-1, min(1, z))
-    for v0, s0 in [(Rat(1, 2), Rat(1)), (Rat(0), Rat(1, 10**4))]:
-        for e in (Rat(-1, 10**6), Rat(1, 10**6)):
-            theta = Rat(1, 10**3)
-            a, b = clip(v0 + s0/theta), clip(v0 + (s0+e)/theta)
-            require(abs(a-b) <= abs(e)/theta)
-            require(abs((a-1)**2-(b-1)**2) <= 4*abs(e)/theta)
-    # Nonlinear projected steps with an active face allowed.
-    active = 0
-    for _ in range(1200):
-        b = 1 + rng.random()
-        t = rng.uniform(0.03, 0.49)
-        w = 10 ** rng.uniform(-1, 3)
-        w1 = w / (1 - t)
-        y = tuple(rng.uniform(-1, 1) for _ in range(2))
-        v = tuple(rng.uniform(-1, 1) for _ in range(2))
-        x = y
-        y = add(mul(1 - t, x), mul(t, v))
-        d = tuple(10 ** rng.uniform(-1, 1) for _ in range(2))
-        c = tuple(rng.uniform(-3, 3) for _ in range(2))
-
-        def proj(a):
-            return tuple(min(1, max(-1, e)) for e in a)
-
-        opt = proj(c)
-
-        def G(a, d=d, c=c):
-            return sum(q * (i - j) ** 2 / 2 for q, i, j in zip(d, a, c))
-
-        kap = w1 * t * t
-        x1 = proj(tuple((e + kap * q * h) / (1 + kap * q) for e, q, h in zip(y, d, c)))
-        active += int(max(map(abs, x1)) == 1)
-        s = sub(x1, y)
-        v1 = proj(add(v, mul(1 / t, s)))
-
-        def pot(a, h, k, opt=opt, G=G):
-            return k * (G(a) - G(opt)) + 0.5 * dot(sub(h, opt), sub(h, opt))
-
-        rhs = pot(x, v, w)
-        lhs = pot(x1, v1, w1) + dot(s, s) / (2 * t * t)
-        require(lhs <= rhs + 1e-9 * (1 + rhs), "projected step", lhs, rhs)
-        p = 10 ** rng.uniform(-3, 3)
-        val = b * (p - 1 - math.log(p)) + (b - 1) * math.log(p)
-        require(val >= math.log(b) - (b - 1) - 1e-12, "temperature")
-        close(
-            b * (1 / b - 1 - math.log(1 / b)) + (b - 1) * math.log(1 / b),
-            math.log(b) - (b - 1),
-        )
-    require(active > 0)
-    print("acceleration and temperature checks passed, active boxes =", active)
 
 
-zero = (0,) * 4
+def sfm_gaussian_scores(rng):
+    """Actual 2-element prefix objective with a noncommuting physical frame.
+    Integrate the linear and absolute-value ridges and compare to score identities.
+    Also test directional derivatives on affine-invariant SPD geodesics.
+    """
+    sqrt = math.sqrt
 
+    def gaussian(z):
+        return math.exp(-z * z / 2) / sqrt(2 * math.pi)
 
-def signal_close(x, y, tol=3e-9):
-    close(x, y, tol)
+    def vec():
+        return tuple(rng.uniform(-0.7, 0.7) for _ in range(2))
 
-
-def quadratic(x):
-    return outer(x, x)
-
-
-def top(a):
-    return (tr(a) + math.hypot(a[0] - a[3], a[1] + a[2])) * 0.5
-
-
-def exact_core():
-    # Reverse and forward determinant decompositions, with correlated columns.
-    points = [
-        (Rat(5, 3), Rat(1, 7)),
-        (Rat(-1, 6), Rat(3, 4)),
-        (Rat(100, 9), Rat(-2, 3)),
-        (Rat(-5, 3), Rat(-1, 7)),
-        (Rat(-5, 3), Rat(-1, 7)),
-        (Rat(5, 8), Rat(-4, 9)),
-    ]
-    products = []
-    for path in (points, list(reversed(points))):
-        A = mul(Rat(1), I)
-        total = zero
-        prod = Rat(1)
-        for x in path:
-            e = dot(x, mv(inv(A), x))
-            prod *= 1 + e
-            A1 = add(A, quadratic(x))
-            v = mv(inv(A1), x)
-            require(dot(x, v) == e / (1 + e))
-            require(sub(inv(A), inv(A1)) == mul(1 + e, quadratic(v)))
-            total = add(total, quadratic(v))
-            A = A1
-        require(prod == det(A))
-        slack = sub(sub(I, inv(A)), total)
-        require(tr(slack) >= 0 and det(slack) >= 0)
-        products.append(prod)
-    require(products[0] == products[1])
-    # Split each point into two scalar blocks. Forward and reverse
-    # products use the same columns. The first block alone gives a smaller determinant.
-    require(A[0] < det(A) < A[0] * A[3])
-    single = add(I, quadratic((1, 1)))
-    require((det(single), single[0], single[0] * single[3]) == (3, 2, 4))
-    # Matrix martingale inverse identity without commuting endpoints.
-    U = (Rat(3), Rat(-1, 2), Rat(-1, 2), Rat(2))
-    V = (Rat(1), Rat(2, 3), Rat(2, 3), Rat(5))
-    require(mm(U, V) != mm(V, U))
-    p = Rat(3, 11)
-    M = add(mul(p, U), mul(1 - p, V))
-    im = inv(M)
-    A = zero
-    B = zero
-    wrong = zero
-    for prob, X in [(p, U), (1 - p, V)]:
-        d = sub(inv(X), im)
-        A = add(A, mul(prob, mm(d, mm(X, d))))
-        B = add(B, mul(prob, d))
-        wrong = add(wrong, mul(prob, mm(X, mm(d, d))))
-    require(A == B and A != wrong)
-
-    # Exact integration by parts for a shifted Gaussian signal. Conditional
-    # scalar innovation Z with untruncated linear weight, residual variance
-    # decreases by w^2. Each monomial compared to an independent integral.
-    def moment(n):
-        return 0 if n % 2 else math.prod(range(1, n, 2))
-
-    def normal(n, mu, var):
-        return sum(
-            math.comb(n, i) * mu ** (n - i) * var ** (i // 2) * moment(i)
-            for i in range(0, n + 1, 2)
-        )
-
-    mu, var, w = Rat(-5, 7), Rat(9, 10), Rat(3, 11)
-    for j in range(1, 19):
-        for zpower in (0, 1):
-            val = sum(
-                math.comb(j, i)
-                * w**i
-                * moment(i + zpower)
-                * normal(j - i, mu, var - w * w)
-                for i in range(j + 1)
-            )
-            expected = (
-                normal(j, mu, var) if not zpower else w * j * normal(j - 1, mu, var)
-            )
-            require(val == expected)
-
-    # Orthogonal Gaussian score and OU attenuation using the explicit
-    # unnormalized probabilists' Hermite polynomial coefficients.
-
-    def hermite(j):
-        return [
-            (
-                j - 2 * k,
-                Rat(
-                    (-1) ** k * math.factorial(j),
-                    (2**k) * math.factorial(k) * math.factorial(j - 2 * k),
-                ),
-            )
-            for k in range(j // 2 + 1)
+    for rep in range(120):
+        f = randomized_table(2, rng)
+        D = 4
+        Q = D**12
+        scale0 = max(1, scale(f, range(4), 2))
+        table = [
+            (v - f[0]) * Q // scale0 + count(j) * (2 - count(j))
+            for j, v in enumerate(f)
+        ]
+        require(is_sub(table))
+        _, a, b, c = [z / (10 * D**2 * Q) for z in table]
+        gap = a + b - c
+        linear = (a - gap / 2, b - gap / 2)
+        t = 2 * D / (10 * D**2)
+        ridges = [(gap / 2, (1.0, -1.0), 0.0)] + [
+            (t, v, r) for v in ((1.0, 0.0), (0.0, 1.0)) for r in (0.0, 1.0)
         ]
 
-    rho = Rat(2, 7)
-    x = Rat(-4, 3)
-    for j in range(1, 20):
-        lhs = sum(c * normal(i, rho * x, 1 - rho * rho) for i, c in hermite(j))
-        require(lhs == rho**j * sum(c * x**i for i, c in hermite(j)))
-        n = j + 4
-        # H_j paired with the ordinary second derivative of X^n
-        require(
-            n * (n - 1) * sum(c * moment(i + n - 2) for i, c in hermite(j))
-            == sum(c * moment(i + n) for i, c in hermite(j + 2))
-        )
-    print(
-        "exact: both determinant orders",
-        products[0],
-        "noncommuting inverse identity, 36 scalar moments, 19 OU/score tests",
-    )
-
-
-def conditional_means(rng):
-    exact_core()
-    cap_active = 0
-    for _ in range(600):
-        # Smooth quadratic with designed positive lower and upper multipliers.
-        t = 6 * rng.random()
-        c = 1 / 8
-        C = 4 + 12 * rng.random()
-        P = spectral(t, c, C)
-        e = rng.uniform(0.02, 40.0)
-        d = rng.uniform(0.1, 0.99)
-        L = spectral(t, (1 + e) / c**2, (1 - d) / C**2)
-        Z = sub(mul(0.5, add(mm(L, P), mm(P, L))), inv(P))
-        expected = spectral(t, e / c, -d / C)
-        require(max(map(abs, sub(Z, expected))) < 1e-8)
-        require(max(map(abs, sub(mm(P, mm(L, P)), spectral(t, 1 + e, 1 - d)))) < 1e-8)
-
-        def gap(X, L=L):
+        def real_value(y):
             return (
-                tr(mm(L, mm(X, X))) - 2 - math.log(det(L)) - 2 * math.log(det(X))
-            ) / 2
+                2
+                - 2 * t
+                + dot(linear, y)
+                + sum(w * abs(dot(v, y) - r) for w, v, r in ridges)
+            )
 
-        require((1 / c - 1) * e + (1 - 1 / C) * d <= gap(I) + 1e-7)
-        # Projection after transfer uses a Gram square root. Inspect row norm
-        # by the quadratic form, without constructing a numerically tiny root.
-        Q = spectral(6 * rng.random(), rng.uniform(0.2, 10.0), rng.uniform(0.2, 9.0))
-        u = (-math.sin(t), math.cos(t))
-        R = mm(inv(P), Q)
-        signal_close(dot(u, mv(mm(R, tp(R)), u)), dot(mv(Q, u), mv(Q, u)) / C**2, 1e-8)
-        cap_active += 1
-
-    # A posterior walking up only in the same direction cannot be
-    # charged a fresh factor of 2 on every such move.
-    repeated = [Rat(1)] * 300
-    require(1 + sum(x * x for x in repeated) < 2 ** len(repeated))
-    # Operator norm of row collection under rapidly changing inverses.
-    # All individual norm caps hold, but the adaptive product can grow.
-    d = 64
-    x = Rat(1, 3)
-    require(d * x * x > 1)
-    # e_j, j=2..d+1, mixed with e_1 by 2x2 inverse blocks
-    # [[1/2,1/3],[1/3,1/2]], other diagonal entries 1/2.
-    print("cap/floor active", cap_active, "uncontrolled row operator lower", d * x * x)
-
-
-def reverse_case(x):
-    # Build a nonnegative multiplicative martingale with very rare jumps.
-    # Follow one candidate path, test the local square-root bound, and
-    # optimize the probability of a path with small reverse leverage.
-    alpha = 10 ** (3 * x[0])
-    low = 1 - 10 ** (-4 * x[1])
-    high = 1 + 10 ** (4 * x[2] - 2)
-    p = (1 - low) / (high - low)
-    mean = p * high + (1 - p) * low
-    signal_close(mean, 1)
-    h = 1 - p * math.sqrt(high) - (1 - p) * math.sqrt(low)
-    require(h >= -1e-12)
-    a = alpha
-    y = a
-    logp = 0.0
-    sq = 0.0
-    paid = 0.0
-    entered = False
-    for z in x[3:13]:
-        up = z > 0.5
-        prob = p if up else (1 - p)
-        logp += math.log(max(1e-300, prob))
-        y1 = y * (high if up else low)
-        old = math.sqrt(y)
-        r = (math.sqrt(y1) - old) ** 2 / (2 * old) if y > 0 else 0
-        if not entered and y1 <= 4 * a:
-            require((y1 - y) ** 2 <= 64 * a**1.5 * r + 1e-8 * (1 + (y1 - y) ** 2))
-        sq += (y1 - y) ** 2
-        paid += r
-        y = y1
-        if y > 4 * a:
-            entered = True
-    reverse = alpha**2 / (1 + sq)
-    if sq <= 1024 * alpha**2:
-        require(reverse >= 1 / 1025 - 1e-12)
-    # Numerical one-step crossing bound, including huge overshoots.
-    require((p if high > 4 else 0) <= 0.250000001)
-    bad = int(alpha**2 > 2 and reverse < 0.001)
-    require(sq >= 0 and paid >= 0)
-    return (1 / (1 + reverse), logp if bad else -1e5, h), bad
-
-
-def signal_case(x):
-    # Tilted scalar chooses one of two full conditional means under a
-    # nonquadratic 2D potential.  Exact clipped-normal truncated moments
-    # (computed by recursion) vs the Stein formula and its explicit tail.
-    angle = 6.28 * x[0]
-    u = unit(angle)
-    v = unit(6.28 * x[1])
-    t = 0.025 + 0.86 * x[2]
-    L = 2 + 4 * x[3]
-    Q = spectral(6.28 * x[4], 0.08 + 1.3 * x[5], 0.2 + 1.4 * x[6])
-    w = mul(0.65 * x[7], unit(6 * x[8]))
-    A = (2 * x[9] - 1, 2 * x[10] - 1)
-    D = mul(0.55 * x[11], quadratic(unit(6.28 * x[12])))
-    require(top(add(D, quadratic(w))) <= 1.0)
-    mu = t * dot(A, u)
-    nu = 1 - t * t * dot(u, mv(D, u))
-    s = t * dot(w, u)
-    r = nu - s * s
-    require(r > 0)
-    # l(x)= x'Qx/2 + (u'x)^4/4.  First moment of child gradient.
-    g0 = add(mv(Q, mul(t, A)), mul(mu**3 + 3 * mu * nu, u))
-    H = add(Q, mul(3 * (mu * mu + nu), quadratic(u)))
-    # Conditional E[g|Z] cubic coefficients
-    co = [
-        add(mv(Q, mul(t, A)), mul(mu**3 + 3 * mu * r, u)),
-        add(mv(Q, mul(t, w)), mul(3 * s * (mu * mu + r), u)),
-        mul(3 * mu * s * s, u),
-        mul(s**3, u),
-    ]
-    for b, c in zip(add(co[0], co[2]), g0):
-        signal_close(b, c)
-    # chi(z)=clip(z/L); E[chi Z], E[chi Z^3].
-    tail = 0.5 * math.erfc(L / math.sqrt(2))
-    pdf = math.exp(-L * L / 2) / math.sqrt(2 * math.pi)
-    i2 = L * pdf + tail
-    i3 = (L * L + 2) * pdf
-    i4 = L**3 * pdf + 3 * i2
-    a1 = (1 - 2 * i2) / L + 2 * pdf
-    a3 = (3 - 2 * i4) / L + 2 * i3
-    clipped = dot(v, add(mul(a1, co[1]), mul(a3, co[3])))
-    linear = dot(v, add(co[1], mul(3, co[3]))) / L
-    predicted = t * dot(v, mv(H, w)) / L
-    signal_close(linear, predicted, 1e-11)
-    exact_tail = dot(
-        v, add(mul(-2 * tail / L, co[1]), mul(-2 * L * pdf / L - 6 * tail / L, co[3]))
-    )
-    signal_close(clipped - linear, exact_tail, 1e-11)
-    bad = abs(3 * mu * s * s * dot(u, v))  # omitted covariance restoration in mean
-    # Integrate t H(t) over uniform [0,t] with two-point Gauss quadrature
-    Hbar = add(
-        Q, mul(3 * (1 + t * t * (dot(A, u) ** 2 - dot(u, mv(D, u))) / 2), quadratic(u))
-    )
-    U = inv(Hbar)
-    z = mv(U, v)
-    raw = 0.0
-    for node in (-1, 1):
-        a = t * (0.5 + node / math.sqrt(12))
-        Ht = add(
-            Q, mul(3 * (1 + a * a * (dot(A, u) ** 2 - dot(u, mv(D, u)))), quadratic(u))
+        for y in (vec(), (0.0, 0.0), (1.0, 1.0), (0.25, 0.25), (-1.1, 2.7)):
+            greedy = (
+                a * y[0] + (c - a) * y[1] if y[0] >= y[1] else b * y[1] + (c - b) * y[0]
+            )
+            close(
+                real_value(y),
+                2 + greedy + 2 * t * sum(max(0, -x, x - 1) for x in y),
+                1e-14,
+            )
+        angle = rng.uniform(-3.1, 3.1)
+        p, q = [10 ** rng.uniform(-0.9, 0.47) for _ in range(2)]
+        P = spectral(angle, p, q)
+        R = (
+            rng.uniform(0.4, 1.4),
+            rng.uniform(-0.38, 0.38),
+            rng.uniform(-0.28, 0.28),
+            rng.uniform(0.4, 1.4),
         )
-        raw += a * dot(v, mv(Ht, z)) / 2
-    signal_close(raw, t / 2, 1e-10)
-    wrong = add(
-        Q, mul(3 * (1 + t * t * (dot(A, u) ** 2 - dot(u, mv(D, u))) / 3), quadratic(u))
-    )
-    loss = abs(dot(v, mv(wrong, z)) - 1)
-    return (abs(exact_tail), bad, loss), int(bad > 0.01 and loss > 0.001)
+        x, u = vec(), vec()
+        sigma = 10 ** rng.uniform(-1.5, -0.1)
+        mu = 0.12
+        A = 2.0 ** rng.randint(-3, 5)
 
+        # Exact formula for the mean and the two Gaussian derivative scores.
+        def objective(u, P):
+            y = add(x, mv(R, u))
+            score = 2 - 2 * t + dot(linear, y)
+            grad = mv(tp(R), linear)
+            Hess = (0.0,) * 4
+            for w, v, r in ridges:
+                h = mv(tp(R), v)
+                m = dot(v, y) - r
+                s = math.hypot(sigma * norm(v), norm(mv(tp(P), h)))
+                z = m / s
+                slope = math.erf(z / sqrt(2))
+                score += w * (2 * s * gaussian(z) + m * slope)
+                grad = add(grad, mul(w * slope, h))
+                Hess = add(Hess, mul(w * 2 * gaussian(z) / s, outer(h, h)))
+            K = mm(R, P)
+            score = A * (score + 0.5 * mu * (dot(y, y) + dot(K, K))) - math.log(det(P))
+            grad = mul(A, add(grad, mul(mu, mv(tp(R), y))))
+            Hess = mul(A, add(Hess, mul(mu, mm(tp(R), R))))
+            return score, grad, sub(sym(mm(Hess, P)), inv(P)), Hess
 
-def allocation_case(x):
-    # At each chosen node the matrix law has two positive children.
-    # Check their conditional average and follow a stress path.
-    B = spectral(6 * x[0], 0.55 + x[1], 1 + x[2])
-    D = I
-    load = zero
-    wrong = zero
-    cost = 0.0
-    lost = 0.0
-    mixed = 0.0
-    it = 3
-    for _ in range(6):
-        # subtract no more than 90% of current excess in any direction.
-        u = unit(6.28 * x[it])
-        h = dot(u, mv(inv(sub(B, mul(0.25, I))), u))
-        step = 0.9 * x[it + 1] / h
-        p = 0.04 + 0.92 * x[it + 2]
-        plus = add(B, mul((1 - p) * step, quadratic(u)))
-        minus = sub(B, mul(p * step, quadratic(u)))
-        U = inv(B)
-        b = mul(10 ** (2 * x[it + 3] - 1), unit(6 * x[it + 4]))
-        c = mul(-p / (1 - p), b)
-        vecs = []
-        direct = 0.0
-        local = 0.0
-        avg = zero
-        for prob, child, delta in [(p, plus, b), (1 - p, minus, c)]:
-            dU = sub(inv(child), U)
-            expect = mm(dU, mm(child, dU))
-            avg = add(avg, mul(prob, expect))
-            require(top(mul(-1.0, child)) < -0.249999)
-            Y = add(D, quadratic(delta))
-            v = mv(inv(Y), delta)
-            local += prob * dot(delta, v)
-            direct += prob * dot(delta, mv(B, mv(U, v)))
-            vecs.append((delta, v, Y))
-        require(
-            max(
-                map(
-                    abs,
-                    sub(avg, sub(add(mul(p, inv(plus)), mul(1 - p, inv(minus))), U)),
-                )
-            )
-            < 1e-7
+        base, g, F, Hess = objective(u, P)
+        du = vec()
+        V = spectral(angle + 0.67, *vec())
+        dt = 2e-6
+        S = spectral(angle, sqrt(p), sqrt(q))
+        Z = mm(mm(inv(S), V), inv(S))
+
+        def along(gamma):
+            W = mm(mm(S, exponential(mul(gamma, Z))), S)
+            return objective(add(u, mul(gamma, du)), W)[0]
+
+        numeric = (along(dt) - along(-dt)) / (2 * dt)
+        predicted = dot(g, du) + dot(F, V)
+        close(numeric, predicted, 2e-7)
+        riem = mm(mm(P, F), P)
+        close(dot(mm(mm(inv(P), riem), inv(P)), V) + dot(g, du), predicted, 3e-10)
+        g1 = objective(add(u, mul(dt, du)), P)[1]
+        g2 = objective(sub(u, mul(dt, du)), P)[1]
+        for left, right in zip(mul(1 / (2 * dt), sub(g1, g2)), mv(Hess, du)):
+            close(left, right, 1e-7)
+        # Actual ordinary row scores at fixed observation, including both
+        # off-diagonal entries and the log determinant.
+        y = vec()
+
+        def logdensity(v, B):
+            z = mv(inv(B), sub(y, v))
+            return -0.5 * dot(z, z) - math.log(det(B))
+
+        z = mv(inv(P), sub(y, u))
+        gm = mv(inv(P), z)
+        gf = sym(mm(inv(P), sub(outer(z, z), I)))
+        nu = (
+            logdensity(add(u, mul(dt, du)), add(P, mul(dt, V)))
+            - logdensity(sub(u, mul(dt, du)), sub(P, mul(dt, V)))
+        ) / (2 * dt)
+        close(nu, dot(gm, du) + dot(gf, V), 2e-7)
+        require(det(Hess) > 0 and tr(Hess) > 0)
+        STATS["SPD_derivatives"] += 1
+        STATS["wrong_entropy_sign"] += int(
+            abs(numeric - predicted - 2 * dot(inv(P), V)) > 0.01
         )
-        signal_close(local, direct)
-        # Iid peer correction, including draws in which both children coincide.
-        payoff = p * (1 - p) * dot(sub(b, c), mv(B, mv(U, sub(vecs[0][1], vecs[1][1]))))
-        signal_close(payoff, local, 1e-7)
-        # Wrong choice uses next inverse after the fact.
-        broken = (
-            p
-            * (1 - p)
-            * dot(
-                sub(b, c),
-                mv(B, sub(mv(inv(plus), vecs[0][1]), mv(inv(minus), vecs[1][1]))),
+    require(STATS["wrong_entropy_sign"] >= 85)
+
+
+def continuous_margins(rng):
+    # Temperature, density ratios, stationarity, separation and projection.
+    for _ in range(3000):
+        p = 2 ** rng.uniform(-30, 30)
+        l = math.log(p)
+        g = p - 1 - l
+        require(g >= 0 and 2 * g + l >= math.log(2) - 1 - 1e-12 and g + l >= -1 - 1e-12)
+        require(l <= math.sqrt(2 * g) + 1e-10 and l <= p / 4 + math.log(4) - 1 + 1e-12)
+        z = 1 + rng.uniform(-0.032, 0.032)
+        q = -1.5 * math.log(z) - 0.5 * math.log(4 - 3 * z)
+        require(-1e-14 <= q <= 10 * (z - 1) ** 2 + 1e-14 and 6 / (4 - 3 * z) <= 7)
+        require(math.log(1 + abs(z - 1)) <= abs(z - 1) + 1e-15)
+        t = rng.random()
+        s = rng.random()
+        coeff = 1 / 16
+        top = 1280.0
+        a = 15**-1 * t
+        b = s
+        # Product normalization at an active eigenvalue.
+        for v, extra in ((coeff, a), (1.0, 0.0), (top, -b)):
+            normal = extra / v
+            h = (1 + extra) / (v * v)
+            close(h * v - 1 / v, normal, 1e-12)
+            close(
+                normal * (1 - v),
+                15 * a if v == coeff else (1 - 1 / top) * b if v == top else 0,
+                1e-11,
             )
-        )
-        lost += abs(broken - local)
-        child = 0 if x[it + 5] < 0.5 else 1
-        delta, v, D = vecs[child]
-        B = plus if child == 0 else minus
-        load = add(load, quadratic(mv(U, v)))
-        wrong = add(wrong, quadratic(v))
-        cost += dot(delta, v)
-        mixed += abs(det(U) * dot(v, delta))
-        it += 6
-    require(top(wrong) <= 1 + 1e-8 and cost <= math.log(det(D)) + 1e-8)
-    return (top(load), lost, mixed), int(lost > 0.015)
-
-
-def family_case(x):
-    # Polynomial at the end of an adaptive two-stage Gaussian allocation.
-    # Covariance of the second shift and the test direction depend on the
-    # actual first scalar. Integrate remaining coordinates analytically.
-    u = unit(6 * x[0])
-    a = mul(0.6 * x[1], unit(6 * x[2]))
-    bp = mul(0.65 * x[3], unit(6 * x[4]))
-    bm = mul(0.65 * x[5], unit(6 * x[6]))
-    testp, testm = unit(6 * x[7]), unit(6 * x[8])
-    r = 0.05 + 0.9 * x[9]
-    beta = 0.2 + 20 * x[10]
-    # H=I+5 beta (u'W)^4 uu'.  Terminal projection depends on both signs.
-    # Conditional means of the powers of |Z| through 4.
-    moment = (1, math.sqrt(2 / math.pi), 1, 2 * math.sqrt(2 / math.pi), 3)
-    coef = [0.0] * 5
-    signed = 1.0
-    delta = 1.0
-    for first, b, test in [(1, bp, testp), (-1, bm, testm)]:
-        A = first * dot(u, a)
-        for second in (1, -1):
-            B = second * dot(u, b)
-            v = test if second > 0 else unit(6 * (x[11] if first > 0 else x[12]))
-            s = A * A + B * B
-            m2 = A * A + B * B + 2 * A * B * moment[1] ** 2
-            m4 = sum(
-                math.comb(4, i) * A**i * B ** (4 - i) * moment[i] * moment[4 - i]
-                for i in range(5)
-            )
-            q = 5 * beta * dot(u, v) ** 2
-            coef[0] += (1 + 3 * q) / 4
-            coef[2] += q * (6 * m2 - 6 * s) / 4
-            coef[4] += q * (m4 - 6 * s * m2 + 3 * s * s) / 4
-            delta += (
-                q
-                * (
-                    r**4 * m4
-                    + 6 * r * r * (1 - r * r * s) * m2
-                    + 3 * (1 - r * r * s) ** 2
-                )
-                / 4
-            )
-            signed += q * (r**4 * m4 + 6 * r * r * m2 + 3) / 4
-    value = coef[0] + r * r * coef[2] + r**4 * coef[4]
-    signal_close(value, delta)
-    avg = coef[0] + r * r * coef[2] / 2 + r**4 * coef[4] / 3
-    require(avg >= coef[0] / (32 * 4**4) and value >= 1 - 1e-8)
-    return (coef[0] / avg, abs(coef[4]) * r**4, abs(value - signed)), int(
-        value < 0.8 * coef[0]
-    )
-
-
-def elementary_checks():
-    # A binary tree compressed by the first tails time. At step i, X_i
-    # equals I if the first i flips were heads and zero otherwise.
-    # The maximizing event is the all-heads leaf, with W=diag(1,0).
-    # On this ray Z_i is diagonal, so use scalar spectral thresholds.
-    for levels in range(1, 5):
-        H = 2
-        T = 8 * H * (levels + 1) ** 2 + 1
-        prob = Rat(1, 2**T)
-        before = paid = telescoped = 0
-        discarded = [0] * levels
-        for i in range(1, T + 1):
-            alive = Rat(1, 2**i)
-            Z = prob / alive
-            for r in range(1, levels + 1):
-                if Z > Rat(1, 2**r) and not discarded[r - 1]:
-                    discarded[r - 1] = alive
-            # The lost space at threshold r is the complement of the
-            # intersection of retained spaces for thresholds 1 through r.
-            lost = [any(discarded[:r]) for r in range(1, levels + 1)]
-            trace_A = (levels + 1) * (
-                Rat(2, 2**levels)
-                + sum(Rat(1, 2**r) for r, v in enumerate(lost) if v)
-            )
-            require(trace_A >= before and trace_A - Rat(levels + 1, 2**levels) >= Z)
-            tail = 2 - Rat(1, 2 ** (T - i))
-            require(tail <= H)
-            paid += alive * trace_A
-            telescoped += alive * (trace_A - before) * tail
-            before = trace_A
-        require(paid == telescoped and prob * T <= paid)
-        require(all(x <= 2 ** (i + 1) * prob for i, x in enumerate(discarded)))
-        require(paid <= H * (levels + 1) * (Rat(2, 2**levels) + 4 * levels * prob))
-        require(prob <= Rat(2, 2**levels))
-    # He_s by recurrence, multiplied out before integration. The pairing
-    # bound for its eighth moment counts all (8s-1)!! matchings.
-    prev, cur = [0], [1]
-    for s in range(25):
-        poly = [1]
-        for _ in range(8):
-            nxt = [0] * (len(poly) + len(cur) - 1)
-            for i, a in enumerate(poly):
-                for j, b in enumerate(cur):
-                    nxt[i + j] += a * b
-            poly = nxt
-        eighth = sum(
-            c * math.prod(range(1, i, 2)) for i, c in enumerate(poly) if i % 2 == 0
-        )
-        require(0 < eighth <= math.prod(range(1, 8 * s, 2)), s)
-        prev, cur = cur, [x - s * y for x, y in zip([0] + cur, prev + [0, 0])]
-    print(
-        "exact Schur comparison, 4 diagonal projection trees, 25 Hermite eighth moments"
-    )
-
-
-# ---- Lattice and range tests. Every represented set is a Python bit mask. ----
+        # Spectral ramp transfer under small rotations of an almost active ceiling.
+        t0 = 10.0 ** rng.uniform(-8, -2)
+        P = spectral(t0, top, top / 2)
+        require(norm(sub(P, spectral(0, top, top / 2))) <= top * t0)
+        y = unit(rng.uniform(-3, 3))
+        require(y[0] ** 2 <= dot(unit(t0), y) ** 2 + 10 * t0)
+        # Reverse determinant bound at arbitrary slacks.
+        c = 1 + 10 * rng.random()
+        e = rng.uniform(0, 1) * 16 * c * c
+        require(c * c / (1 + e) >= 1 / 17)
+        STATS["analytic_margin_trials"] += 1
+    r = Rat(1, 1024)
+    require(32 * r + 256 * r * r < Rat(32, 1000))
+    require(10 * (0.032) ** 2 + 7 * (16 * r) ** 2 < math.log(2))
+    require(3 * r / 4 < r and 3 - Rat(1, 2) > 2)
+    # Exponents for the rejection plane, projected steps, strong convexity,
+    # guards, reset errors and the finite local optimizer.
+    require(600 - 1200 < -500 and 30 + 8 - 600 < -500)
+    require((-21000 + 10) // 2 < -10000 and (-100 + 8) // 2 < -45)
+    require(4 - 50 - 2508 // 2 == -1300 and 4 + 50 - 2508 // 2 == -1200)
+    require(4 - 2600 + 1300 < -1200 and 4 - 2000 < -1200)
+    require(-11000 + 4 + 4 + 460 + 8 < -10000 and -10000 + 470 + 100 + 30 < -3000)
+    require(1600 - 10000 < -100 and 4 + 30 - 2000 < -400)
+    require(18 < 512 / 8 and 1 / 2 < 9 / 16)
+    # Negative control for omitting the current cut from the covariance budget.
+    require(Rat(49, 100) <= Rat(1, 2) < Rat(49, 100) + Rat(1, 5) ** 2)
 
 
 def count(x):
@@ -909,7 +686,7 @@ def randomized_table(d, rng):
 def extension_test(f, rng, seeds=None, pin=None):
     # Compare the padded quotient with the uncompressed family of ideals.
     d = len(f).bit_length() - 1
-    D, Q = d + 2, (d + 2)**12
+    D, Q = d + 2, (d + 2) ** 12
     pats = patterns(d)
     if seeds is None:
         seeds = [rng.randrange(1 << d) for _ in range(rng.randint(2, 8))]
@@ -934,7 +711,7 @@ def extension_test(f, rng, seeds=None, pin=None):
     mask = (1 << k) - 1
 
     def expand(x):
-        return low | union(classes[i.bit_length()-1] for i in bits(x & mask))
+        return low | union(classes[i.bit_length() - 1] for i in bits(x & mask))
 
     ideals = {sum(1 << j for j, c in enumerate(classes) if t & c) for t in ring}
     require({expand(x) for x in ideals} == set(ring))
@@ -980,9 +757,12 @@ def extension_test(f, rng, seeds=None, pin=None):
         cut, pref = greedy(x)
         require(value + 4 * D * Q * sum(abs(a - b) for a, b in zip(x, z)) >= cut)
         require(10 * min(h[i] for i in pref) <= cut)
-        require(cut == sum(
-            h[sum(1 << j for j, w in enumerate(x) if w >= t)] for t in range(1, 11)
-        ))
+        require(
+            cut
+            == sum(
+                h[sum(1 << j for j, w in enumerate(x) if w >= t)] for t in range(1, 11)
+            )
+        )
     require(16 * (10 * D**2 + 2) <= D**6)
     STATS["extension_tests"] += 1
 
@@ -998,7 +778,9 @@ def discrete_core(rng):
     # The first two bits always occur together, the last is pinned out.
     f = tuple(sum(w for i, w in enumerate((1, 1, 5)) if x & (1 << i)) for x in range(8))
     extension_test(f, rng, [0, 3, 4, 7], 1 << (3 * 5 + 2))
-    require(STATS["merged_quotients"] and STATS["padded_masks"] and STATS["proper_pins"])
+    require(
+        STATS["merged_quotients"] and STATS["padded_masks"] and STATS["proper_pins"]
+    )
     raw = [u * 5**12 // 15 for u in f]
     require(not is_sub(raw) and raw[1] + raw[2] < raw[3])
     # Rounding without a strict submodular correction can break a modular tie.
@@ -1018,31 +800,6 @@ def discrete_core(rng):
 
 
 # ---- Conditional block and hidden-tail tests ----
-
-
-def block(x, g, D, H, child, y, reveal=None, reverse=False):
-    """Evaluate a recursive block by minimizing the two independent state costs.
-    If reveal is set, use only the total and the indicated prefix.
-    """
-    r = len(x)
-    m = 32 * r * g
-    tau, sigma, gamma = m // 2 - g, m // 2 - g // 4, r * g // 4
-    A = 4 * (D + 1) * H
-    total = sum(x)
-    odd = [H * y]
-    even = [0]
-    if reveal is None:
-        odd.append(A * (sigma - x[-1]) + child)
-        even.append(A * (sigma - x[-1]))
-    suffix = total
-    for t in range(1, r + 1 if reveal is None else reveal + 1):
-        p = A * ((r - t + 1) * tau + gamma - suffix)
-        if t % 2:
-            odd.append(p + (1 if reverse else -1) * H * y)
-        else:
-            even.append(p)
-        suffix -= x[t - 1]
-    return A * (total + g // 2) + min(odd) + min(even)
 
 
 def lower_symbolic(r, g):
@@ -1089,32 +846,29 @@ def lower_core():
     # allowing both extremes of the g/16 deviation at the last coordinate.
     r, g = 16, 16
     m = 32 * r * g
-    H, D = 3, r * m + 4
+    A, size = 2048 * r * r, r * m
     for center in range(m + 1):
         k = center % (r // 4)
         prefix = [m if i % 3 else 0 for i in range(2 * k)]
         for sign in (-1, 1):
-            x = prefix + [max(0, min(m, center + sign * (-1)**i))
-                          for i in range(r - len(prefix))]
+            x = prefix + [
+                max(0, min(m, center + sign * (-1) ** i))
+                for i in range(r - len(prefix))
+            ]
             x[-1] = max(0, min(m, center + sign))
-            z = block(x, g, D, H, 0, 2, 2 * k + 2)
-            require(z == block(x, g, D, H, H, 2) == block(x, g, D, H, 0, 2),
-                    center, sign)
+            args = (x, g, A, [1], [(0 if sign < 0 else size, size)])
+            z = low_block(*args, 0, 2 * k + 2)
+            require(z == low_block(*args, size) == low_block(*args, 0), center, sign)
             STATS["low_endpoint" if sign < 0 else "high_endpoint"] += 1
         STATS["balanced_centers"] += 1
     require(STATS["low_endpoint"] == STATS["high_endpoint"] == m + 1)
     # Negative control. At the exact special pattern an early restriction is false.
     x = [0] * (r - 1) + [m]
-    require(block(x, g, D, H, 2, 1) == 2 and block(x, g, D, H, 2, 1, 2) != 2)
-    # Mixed marginal counterexample when one sign of the block formula is reversed.
-    # Give the child a decreasing marginal (from 3 to 0).
-    vals = [
-        block(X, g, D, H, c, y, reverse=True)
-        for X in [x, [m] * r]
-        for c, y in [(3, 0), (0, 1)]
-    ]
-    require(vals[1] - vals[0] < vals[3] - vals[2], "negative control", vals)
-    # Exact hypergeometric masses on small urns. Compare with both tail bounds.
+    require(
+        low_block(x, g, A, [1], [(1, size)], 2) == 2
+        and low_block(x, g, A, [1], [(1, size)], 2, 2) != 2
+    )
+    # Exact hypergeometric masses on small urns and a two-sided tail.
     for pop in range(2, 24):
         for marked in range(pop + 1):
             for draws in range(1, pop + 1):
@@ -1132,7 +886,7 @@ def lower_core():
                     STATS["urn_tails"] += 1
     for d in (10**18, 10**40, 10**80):
         for a in (1, 2, 100, 1000):
-            g = 4 * math.ceil(100000 * (a + 10) * r * math.log(d + 2))
+            g = 4 * 100000 * (a + 10) * r * (d + 1).bit_length()
             m = 32 * r * g
             require(g * g / (512 * m) > (a + 6) * math.log(d + 2))
             require(
@@ -1141,643 +895,1955 @@ def lower_core():
     print("Hidden-state intervals, balanced centers and urn tails passed")
 
 
-def block_test(rng):
-    r = 4 * rng.randint(4, 10)
-    g = 16 * rng.randint(1, 200)
-    m = 32 * r * g
-    d, H = r * m + 4, rng.randrange(1, 10**8)
-    f = randomized_table(2, rng)
-    mn, mx = min(f), max(f)
-    G = [v - mn for v in f]
-    H = max(H, mx - mn)
-    val = lambda X, y: block(X, g, d, H, G[y], count(y))
-    mask = rng.randrange(4)
-    center = rng.choice(
-        (rng.randrange(m + 1), m // 2 - g // 4, m // 2 - g, m // 2 - g + g // 8)
-    )
-    i = rng.randrange(r // 4) * 2
-    x = [rng.randrange(m + 1) for _ in range(i)]
-    x += [max(0, min(m, center + rng.randint(-g // 16, g // 16))) for _ in range(r - i)]
-    y = x[: i + 2] + list(reversed(x[i + 2 :]))
-    sim = block(x, g, d, H, 0, count(mask), i + 2)
-    require(val(x, mask) == sim == val(y, mask), x, y, g)
-    k = rng.randrange(r)
-    rad = rng.choice([0, g // 4, g, rng.randrange(m + 1)])
-    x = rng.choice(
-        [
-            x,
-            [0] * (r - 1) + [m],
-            [0] * k + [m] * (r - k),
-            [rng.choice([0, 1, m // 2 - rad // 2, m - 1, m]) for _ in range(r)],
-        ]
-    )
-    # Exact elementary two-bit squares, within a count or across blocks.
-    if rng.random() < 0.6:
-        mask = 0
-    a, b = rng.randrange(r + 2), rng.randrange(r + 2)
-    if a == b and a >= r:
-        b = r - 1
-    for j in (a, b):
-        if j < r:
-            x[j] = min(x[j], m - 1 - int(a == b))
-        else:
-            mask &= ~(1 << (j - r))
-
-    def shift(idx):
-        X, y = list(x), mask
-        for j in idx:
-            if j < r:
-                X[j] += 1
-            else:
-                y |= 1 << (j - r)
-        z = val(X, y)
-        require(0 <= z <= 16 * (d + 1) ** 2 * H)
-        require(z == G[y] if X == [0] * (r - 1) + [m] else z > H)
-        return z
-
-    slack = shift((a,)) + shift((b,)) - shift(()) - shift((a, b))
-    require(slack >= 0, "product marginal", r, g, x, G, a, b, slack)
-    STATS["block_squares"] += 1
-    STATS["tight_squares"] += int(slack == 0)
-
-
-def transcripts(rng):
-    # Engineered balanced counts on three public blocks, one query per round.
-    # Each adaptive query depends on previous replies. Both bits use the
-    # same hidden partitions; compare all answers with the prefix simulator.
-    r, g, h = 16, 16, 3
-    m = 32 * r * g
-    d = h * r * m
-    factor = 16 * (d + 1) ** 2
-    sizes = [factor ** (h - 1 - j) for j in range(h)]
-    # A block relabeling is enough for this deterministic identity test.
-    # The frozen-batch test below uses genuinely uniform partitions.
-    labels = [rng.sample(list(range(r)), r) for _ in range(h)]
-    for j in range(h):
-        for l in range(r // 4):
-            re = 2 * (l + 1)
-            prefix = [rng.randrange(m + 1) for _ in range(re - 2)]
-            density = (sum(prefix) + rng.randrange(m + 1)) % (m + 1)
-            signatures = []
-            for b in range(h):
-                if b < j:
-                    X = [0] * (r - 1) + [m]  # force previous continuations
-                else:
-                    # Same unobserved counts to within one, independently relabelled.
-                    X = [max(0, min(m, density + (i % 3) - 1)) for i in labels[b]]
-                    if b == j:
-                        X[: re - 2] = prefix
-                signatures.append(X)
-
-            def reply(bit, truncate):
-                z = bit
-                for b in reversed(range(h)):
-                    if truncate and b > j:
-                        continue
-                    total = sum(sum(a) for a in signatures[b + 1 :])
-                    z = block(
-                        signatures[b],
-                        g,
-                        d,
-                        sizes[b],
-                        z,
-                        total,
-                        re if truncate and b == j else None,
-                    )
-                return z
-
-            z = reply(0, True)
-            require(z == reply(0, False) == reply(1, False))
-            # Update the next query generator using the actual transcript.
-            rng.seed(rng.getrandbits(160) ^ z)
-            STATS["coupled_replies"] += 1
-    for bit in (0, 1):
-        ans = bit
-        for j in reversed(range(h)):
-            ans = block([0] * (r - 1) + [m], g, d, sizes[j], ans, (h - 1 - j) * m)
-        require(ans == bit)
-
-
-# ---- Analytic margins, sampling, and operation-count checks. ----
-
-
-def posterior_tests():
-    # Four-leaf instance law, three reply labels. Verify the prospective
-    # posterior move, mixture law, copy pairing and tilt before taking a
-    # conditional expectation. All masses are rational.
-    weights = (Rat(1, 7), Rat(1, 7), Rat(2, 7), Rat(3, 7))
-    targets = ((1, 2), (2, 5), (-3, 8), (1, 0))
-    labels = (0, 0, 1, 2)
-    px = [sum(w for w, j in zip(weights, labels) if j == i) for i in range(3)]
-    q = [
-        tuple(
-            sum(w * x[z] for w, x, j in zip(weights, targets, labels) if j == i) / px[i]
-            for z in range(2)
-        )
-        for i in range(3)
-    ]
-    mean = tuple(sum(p * x[z] for p, x in zip(px, q)) for z in range(2))
-    b = [sub(x, mean) for x in q]
-    M = (Rat(2), Rat(-1, 3), Rat(-1, 3), Rat(3))
-    v = [mv(inv(add(M, quadratic(delta))), delta) for delta in b]
-    pay = sum(p * dot(v[i], b[i]) for i, p in enumerate(px))
-    pair = sum(
-        p * u * dot(sub(q[i], q[j]), sub(v[i], v[j])) / 2
-        for i, p in enumerate(px)
-        for j, u in enumerate(px)
-    )
-    require(pair == pay and pay > 0)
-    # The true position stays hidden until the signed draw. Equal labels
-    # contribute to both positions. A tilt depending on the already chosen
-    # position before mixing would not in general restore the original law.
-    for chi in [Rat(-1), Rat(-5, 11), Rat(0), Rat(4, 7), Rat(1)]:
-        for i, p in enumerate(px):
-            for j, u in enumerate(px):
-                joint = [p * u * (1 + s * chi) / 2 for s in [1, -1]]
-                require(sum(joint) == p * u)
-                require(
-                    add(mul(joint[0], q[i]), mul(joint[1], q[j]))
-                    == mul(p * u / 2, add(add(q[i], q[j]), mul(chi, sub(q[i], q[j]))))
-                )
-                for pos, idx in enumerate([i, j]):
-                    if joint[pos] == 0:
-                        continue
-                    conditional = [
-                        w / px[idx] if a == idx else Rat(0)
-                        for a, w in zip(labels, weights)
-                    ]
-                    require(sum(conditional) == 1)
-                    require(
-                        tuple(
-                            sum(w * x[r] for w, x in zip(conditional, targets))
-                            for r in range(2)
-                        )
-                        == q[idx]
-                    )
-        STATS["conditional_tilts"] += 9
-    # Posterior likelihood replacement at a state chosen after two reveals.
-    for node in range(3):
-        members = [i for i, j in enumerate(labels) if j == node]
-        for probe in range(4):
-            base = Rat(10 * node - probe, 3)
-            tests = [base + Rat((i + 1) * (probe + 1), 20000) for i in members]
-            avg = sum(weights[i] * v0 for i, v0 in zip(members, tests)) / px[node]
-            require(max(abs(v0 - avg) for v0 in tests) <= Rat(1, 1000))
-            STATS["agreement_tests"] += 1
-    # Markov/median inequalities on discrete laws, including exact binomial tails.
-    for n in range(1, 25):
-        bad = sum(
-            Rat(math.comb(n, j) * 7 ** (n - j), 8**n)
-            for j in range((n + 1) // 2, n + 1)
-        )
-        require(bad**2 <= Rat(1, 2) ** n)
-    # Terminal tangent for l(x)=x^4/4+x^2/2, exact standard moments.
-    for u in range(-7, 8):
-        for w in range(-7, 8):
-            h = lambda z: Rat(z**4, 4) + Rat(z * z, 2)
-            require((u**3 + u) * w <= h(w) + (u**3 + u) * u - h(u))
-    # E[g(Z) Z - l(Z)] and E[l\'\'(Z) - l(Z)] using independent moments.
-    gauss_moments = {0: 1, 2: 1, 4: 3}
-    lhs = 3 * gauss_moments[4] * Rat(1, 4) + Rat(gauss_moments[2], 2)
-    rhs = (
-        3 * gauss_moments[2]
-        + gauss_moments[0]
-        - Rat(gauss_moments[4], 4)
-        - Rat(gauss_moments[2], 2)
-    )
-    require(lhs == rhs)
-    # Two-action minimax with loss rows (0,a),(b,0). The same saddle value
-    # is attained by the optimal prior and by private randomization.
-    for a in range(1, 10):
-        for b in range(1, 10):
-            v0 = Rat(a * b, a + b)
-            r, s = Rat(b, a + b), Rat(a, a + b)
-            require(max((1 - r) * b, r * a) == min(s * b, (1 - s) * a) == v0)
-    print("Exact posterior, pair tilt, median and finite game checks passed")
-
-
-def rounding_core():
-    # Exact Bernstein polynomials on small rational test intervals.
-    for degree in [1, 4, 9, 16, 25, 64]:
-        U, lo, hi = 10, Rat(1, 8), Rat(15, 4)
-        clip = lambda t: max(lo, min(hi, t))
-        for i in range(41):
-            x = Rat(i, 40)
-            mass = [
-                math.comb(degree, k) * x**k * (1 - x) ** (degree - k)
-                for k in range(degree + 1)
-            ]
-            support = [U * (Rat(2 * k, degree) - 1) for k in range(degree + 1)]
-            require(sum(mass) == 1 and dot(mass, support) == U * (2 * x - 1))
-            var = dot(mass, [(t - U * (2 * x - 1)) ** 2 for t in support])
-            require(var == 4 * U**2 * x * (1 - x) / degree)
-            ans = dot(mass, [clip(t) for t in support])
-            require(lo <= ans <= hi and (ans - clip(U * (2 * x - 1))) ** 2 <= var)
-            STATS["bernstein"] += 1
-    # Total variation bound for cumulating rounded probabilities.
-    for bits0 in [8, 12, 16]:
-        N0 = 2**bits0
-        raw = [Rat(k * k + 2, 3 * k + 1) for k in range(1, 20)]
-        total = sum(raw)
-        cdf, prev = Rat(0), Rat(0)
-        variation = Rat(0)
-        for p in raw:
-            cdf += p / total
-            nxt = Rat(int(cdf * N0), N0)
-            require(prev <= nxt <= 1)
-            variation += abs(p / total - (nxt - prev))
-            prev = nxt
-        require(prev == 1 and variation <= Rat(len(raw) * 2, N0))
-    # Exponent arithmetic in the bit simulation. Exponents here multiply log N.
-    require(2000 + 2 * 61000 < 140000)
-    require(140000 + 10 + 10000 + 20 < 160000)
-    require(160000 + 3 - 1000000 < -100)
-    require(210000 - 1000000 < -62000)
-    require(5000 - 150000 // 2 + 1 < -68000)
-    require(9122 - 60000 + 1 < -12000)
-    require(5000 + 200 - 12000 + 1 < -6000)
-    require(4000 + 5 - 12000 + 1 < -6000)
-    # For N >= 2**2000000 and d <= N, even the determinant ratio
-    # (C/c)**d costs at most N**(2*N) in the stated Taylor estimate.
-    require(1100 - 500 - 1 > 500)
-    for n0 in (16, 256, 10**8):
-        require(500 * n0**1100 > 2 * n0 + 1000000)
-    for degree in [36, 80, 140]:
-        for x in [-4, -2, 2, 4]:
-            approx = sum(Rat(x**k, math.factorial(k)) for k in range(degree + 1))
-            exact_error_bound = Rat(
-                2 * abs(x) ** (degree + 1), math.factorial(degree + 1)
-            )
-            require(
-                abs(float(approx) - math.exp(x)) <= float(exact_error_bound) + 1e-13
-            )
-    print("Rational projection, discretization and finite-bit bounds passed")
-
-
 def adaptive_partitions(rng):
-    # Simulate by revealed part membership and totals only. Full hidden
-    # labels are reserved for checking balance and the two true answers.
-    r, g, h = 16, 4, 2
+    # Queries are frozen from the simulated transcript before exposing either
+    # new part. Use intentionally small g. Only agreement under balance is tested.
+    r, g, h = 16, 4, 3
     m = 32 * r * g
     size = r * m
-    d = size * h
+    w = [(2048 * r * r) ** j for j in reversed(range(h))]
     hidden = []
     for _ in range(h):
         labels = list(range(r)) * m
         rng.shuffle(labels)
         hidden.append(labels)
-    previous = 0
-    factor = 16 * (d + 1) ** 2
+    past = []
+    seed = 0
     for j in range(h):
         visible = []
         for epoch in range(r // 4):
             first = 2 * epoch
-            # A pair (start, length) specifies a cyclic interval of public
-            # element indices. On past blocks use the exposed optimal set.
             batch = tuple(
-                tuple(((previous + epoch*137 + b*11) % size, length)
-                      for b in range(j, h))
-                for length in (0, 1, size, (previous + 3) % size, size // 2)
+                tuple(
+                    ((seed + epoch * 137 + b * 11) % size, length) for b in range(j, h)
+                )
+                for length in (0, 1, size, (seed + 3) % size, size // 2, size - 1)
             )
             require(len(visible) == first)
-            visible.extend([tuple(i for i, t in enumerate(hidden[j]) if t == part)
-                            for part in (first, first + 1)])
+            for part in (first, first + 1):
+                visible.append(tuple(i for i, t in enumerate(hidden[j]) if t == part))
             replies = []
             for query in batch:
                 start, length = query[0]
-                prefix = [sum((i-start) % size < length for i in group)
-                          for group in visible]
-                # Any completion with the correct total gives the same
-                # restricted formula. Pack the residual in an ignored slot.
-                surrogate = prefix + [length - sum(prefix)] + [0]*(r-len(prefix)-1)
-                later = sum(v for _, v in query[1:])
-                sim = block(surrogate, g, d, factor**(h-1-j), 0, later, len(prefix))
-                past = [[0] * (r - 1) + [m] for _ in range(j)]
+                prefix = [
+                    sum((i - start) % size < length for i in group) for group in visible
+                ]
+                # Only the total count on the rest is known. An artificial
+                # vector stores the entire remaining total in its first slot.
+                surrogate = (
+                    prefix + [length - sum(prefix)] + [0] * (r - len(prefix) - 1)
+                )
+                totals = [(m, size)] * j + [(t, size) for _, t in query]
+                sim = low_block(
+                    surrogate, g, w[j], w[j + 1 :], totals[j + 1 :], 0, len(prefix)
+                )
                 for b in reversed(range(j)):
-                    sim = block(past[b], g, d, factor**(h-1-b), sim,
-                                (j-1-b)*m + length + later)
+                    sim = low_block(past[b], g, w[b], w[b + 1 :], totals[b + 1 :], sim)
                 replies.append(sim)
                 full = past[:]
                 for b, (start, length) in enumerate(query, j):
-                    counts = [0]*r
+                    counts = [0] * r
                     for i in range(length):
-                        counts[hidden[b][(start+i) % size]] += 1
+                        counts[hidden[b][(start + i) % size]] += 1
                     full.append(counts)
-                require(full[j][:len(prefix)] == prefix)
-                counts = full[j][first:]
-                balanced = all(16*abs(len(counts)*x-sum(counts)) <= g*len(counts)
-                               for x in counts)
+                require(full[j][: len(prefix)] == prefix)
+                require(totals == [(sum(x), size) for x in full])
+                unknown = full[j][first:]
+                ok = all(
+                    16 * abs(len(unknown) * x - sum(unknown)) <= g * len(unknown)
+                    for x in unknown
+                )
+                if ok:
+                    size0 = sum(full[j])
+                    category = {0: "empty", size: "full", 1: "one", size - 1: "all_but_one"}
+                    STATS["balanced_" + category.get(size0, "interior")] += 1
                 for bit in (0, 1):
                     actual = bit
                     for b in reversed(range(h)):
-                        actual = block(full[b], g, d, factor**(h-1-b), actual,
-                                       sum(map(sum, full[b+1:])))
-                    require(not balanced or actual == sim, "leak under balance")
+                        actual = low_block(
+                            full[b], g, w[b], w[b + 1 :], totals[b + 1 :], actual
+                        )
+                    require(not ok or actual == sim, "balanced leak")
                     STATS["unbalanced_differences"] += int(actual != sim)
                 STATS["uniform_queries"] += 1
-                STATS["uniform_balanced"] += int(balanced)
-            previous = sum((i+1)*z for i, z in enumerate(replies))
+                STATS["uniform_balanced"] += int(ok)
+            seed = sum((i + 1) * z for i, z in enumerate(replies))
             STATS["frozen_batches"] += 1
-    require(STATS["uniform_balanced"] >= 16 and STATS["frozen_batches"] == h*r//4)
+        past.append([0] * (r - 1) + [m])
+    require(
+        STATS["uniform_balanced"] >= 2 * h * r // 4
+        and STATS["frozen_batches"] == h * r // 4
+    )
 
 
-def exact_layer_checks(rng):
-    # Compare closed-form optimized chain scores with the entire state product.
+def brute_weighted(rng):
+    # Enumerate the product of the two chains without separating the minima.
+    # Check exact transitions near every regular threshold and both sides of ties.
     for r in (16, 20, 24):
-        g = 4
-        m = 32 * r * g
-        d = m * r + 4
-        tau, sigma, gamma = m // 2 - g, m // 2 - g // 4, r * g // 4
-        H = 5
-        A = 4 * (d + 1) * H
-        c = (0, 5, 2, 1)
-        require(is_sub(c))
-        for _ in range(12):
-            x = [rng.randint(0, m) for _ in range(r)]
-            x[-1] = rng.choice((sigma - 1, sigma, sigma + 1))
-            for y in range(4):
+        for g in (4, 16, 400):
+            m = 32 * r * g
+            sigma, tau, gamma = m // 2 - g // 4, m // 2 - g, r * g // 4
+            A = 2048 * r * r
+            size = r * m
+            for _ in range(35):
+                anchor = rng.choice((0, sigma, tau, m, tau + g // 8))
+                x = [max(0, min(m, anchor + rng.randint(-g, g))) for _ in range(r)]
+                x[-1] = rng.choice((sigma, sigma + 1, sigma - 1, m, 0))
 
-                def value(l):
+                def term(l):
                     if l == -1:
                         return sigma - x[-1]
                     return l * tau + gamma - sum(x[-l:]) if l else 0
 
-                def extra(l):
-                    return c[y] if l == -1 else H * count(y) * (1 if l == 0 else -1)
+                for y in (0, 1, size // 2, size):
+                    child = abs(y - size // 3)
 
-                brute = min(
-                    A * (sum(x) + g // 2 + value(a) + value(b)) + extra(a)
-                    for a in [0, -1, *range(2, r + 1, 2)]
-                    for b in [0, -1, *range(1, r + 1, 2)]
+                    def extra(l):
+                        return child if l == -1 else y if l == 0 else size - y
+
+                    brute = min(
+                        A * (sum(x) + g // 2 + term(i) + term(j)) + extra(i)
+                        for i in (0, -1, *range(2, r + 1, 2))
+                        for j in (0, -1, *range(1, r + 1, 2))
+                    )
+                    require(brute == low_block(x, g, A, [1], [(y, size)], child))
+                    STATS["brute_chain_minima"] += 1
+            # Deliberately force switching mixed slopes. Child y -> 1-y.
+            for n in (sigma - 1, sigma, sigma + 1, tau, m - 2):
+
+                def ev(a, y):
+                    return low_block([0] * (r - 1) + [a], g, A, [1], [(y, 1)], 1 - y)
+
+                require(2 * ev(n, 0) >= ev(n - 1, 0) + ev(n + 1, 0))
+                require(ev(n, 1) - ev(n, 0) >= ev(n + 1, 1) - ev(n + 1, 0))
+                if n == sigma:
+                    require(2 * ev(n, 0) > ev(n - 1, 0) + ev(n + 1, 0))
+                    STATS["strict_switches"] += 1
+
+
+def square_root_checks(trials, seed):
+    """Rescaled tests of the Gaussian construction and component checks."""
+    import collections
+    from fractions import Fraction as F
+    import functools
+    import math
+    import random
+
+    from math import exp, log, log1p, sqrt, fsum, hypot, erf, erfc, pi, sin, cos
+
+    counts = collections.Counter()
+    worst = collections.defaultdict(float)
+
+    def check(condition, *why):
+        if not condition:
+            raise AssertionError(why)
+
+    def close(name, err, limit):
+        check(math.isfinite(err) and abs(err) <= limit, name, err, limit)
+        worst[name] = max(worst[name], abs(err))
+
+    def nodes(n, rho):
+        c = type(rho)(2)
+        out = []
+        for i in range(1, n + 1):
+            c = c * (n - i + 1) / (n + i)
+            out.append((rho * i * i / (n * n), c, c / (4 * i * i), c if i % 2 else -c))
+        return out
+
+    def algebra():
+        for n in list(range(1, 21)) + [26, 32, 40]:
+            row = nodes(n, F(1, 64))
+            for k in range(n):
+                check(
+                    sum(c * t**k for t, _, _, c in row) == int(k == 0), "endpoint", n, k
                 )
-                require(brute == block(x, g, d, H, c[y], count(y)))
-                STATS["brute_chain_minima"] += 1
-        # Explicit strictly positive mixed difference at a switching boundary.
-        X = [0] * (r - 1) + [sigma]
-        for h0 in (-1, 0, 1):
-            X[-1] = sigma + h0
+                counts["rational_moments"] += 1
+            check(sum(g for _, _, g, _ in row) <= 1, "tangent mass")
+            for t, b, g, c in row:
+                check(
+                    0 < b == abs(c) <= 2 and g * t == b * F(1, 256 * n * n), "weights"
+                )
+        # Exact scalar slack and frozen derivative at rational switches.
+        for r in [F(i, 2) for i in range(-4, 13)]:
+            for t in [F(0), F(1, 4), F(2), max(0, r) ** 2]:
+                for x in [F(i, 3) for i in range(-18, 19)] + (
+                    [(r * r - t) / (2 * r)] if r > 0 else []
+                ):
+                    y = max(0, max(r, 0) ** 2 - t)
+                    new = max(0, max(r - x, 0) ** 2 - t - x * x)
+                    slopes = ([0] if not y else []) + (
+                        [-2 * r] if r > 0 and r * r >= t else []
+                    )
+                    check(all(new >= y + g * x for g in slopes), "support", r, t, x)
+                    if r > 0:
+                        sw = (r * r - t) / (2 * r)
+                        check((new > 0) == (x < sw), "switch")
+                        check((max(0, r - x) ** 2 == t + x * x) == (x == sw), "tie")
+                    else:
+                        check(new == 0, "inactive replacement")
+                    counts["rational_slacks"] += 1
+        for j in range(-60, 601):
+            l = 2.0**j
+            z = sqrt(1 + l)
+            # Stable evaluation of the radial function and its conjugate gap.
+            delta = l / (1 + z)
+            dual = log1p(delta / 2)
+            check(
+                min(delta - dual, dual) >= log1p(2 * l) / 8 - 1e-14, "radial bound", j
+            )
+            check((1 + z) ** 2 >= 1 + l - 1e-14 * (1 + l), "rank one")
+        # A control where the previous square-root penalty cannot pay a fixed
+        # multiple of the log for an arbitrarily large second endpoint.
+        check(512 * (1 - 1 / sqrt(1 + 2.0**200)) < 18 * log1p(2.0**201), "control")
+        for h in (16, 17, 25, 50, 100, 1000):
+            lam = h**4
+            lev = 5 * lam
+            check(
+                64 * (lev + 1) * (1 + lev * (10000 * lam + 1))
+                < (2**16 * h**6) ** 2 / 8,
+                "covariance constants",
+            )
+            check((10000 * lam / 2 - 2) / 16 > 300 * lam * log(2), "guard threshold")
+            check((10000 * lam / 2 + 2) / 16 < 460 * lam * log(2), "active price")
+            check(
+                2**70 > 2 * 2**22 and (2**70 - 2**22) * 2**-45 / 1024 > 1024,
+                "count vs horizon",
+            )
 
-            def v(n, y):
-                return block(X[:-1] + [n], g, d, H, c[y], count(y))
+    def plus(x, y, a=1.0):
+        return (x[0] + a * y[0], x[1] + a * y[1])
 
-            mid = X[-1]
-            require(2 * v(mid, 0) >= v(mid - 1, 0) + v(mid + 1, 0))
-            require(v(mid, 1) - v(mid, 0) >= v(mid + 1, 1) - v(mid + 1, 0))
-            if h0 == 0:
-                require(2 * v(mid, 0) > v(mid - 1, 0) + v(mid + 1, 0))
+    def times(x, a):
+        return x[0] * a, x[1] * a
 
+    def dot(x, y):
+        return x[0] * y[0] + x[1] * y[1]
 
-def solver_margins(rng):
-    for d in (2, 3, 4, 10, 1000, 10**9, 10**30):
-        logN = 2000000 * math.log(2) + 20 * math.log(d + 2)
-        C = 10**6 * math.sqrt(d)
-        require(0.5 + 2 / 10 <= 0.8 and 5 / C <= 0.08)
-        require((4000 * logN - 2) * math.log(0.8) + math.log(5 * d) < -300 * logN)
-        require(42 * d * C <= 1e12 * d**1.5)
-        require(
-            10**8 * d * logN**1.5 + 100 * 10**4 * math.sqrt(d) * logN**2
-            <= 10**9 * d * logN**2
-        )
-        require(42 * d + 5 * 10**7 * d * logN**4 <= d * logN**6)
-        require(2 * 10**9 * d / C <= 10**4 * math.sqrt(d))
-        require(1e8 * d + 100 * 2e3 * math.sqrt(d) <= 1e9 * d)
-        radius = 10**11 * d * logN**1.5
-        theta = (1 / (4096 * 100 * radius)) ** (2 / 3)
-        require(11 * 128 * (4096 * radius) ** 2 * theta**3 <= 1 and 0 < theta < 0.5)
-        require(20000 * logN > (200 + 5001) * logN)
-        require((2 + 2 * math.log(d + 2)) / 2 < logN)
-        for k in range(1, math.ceil(math.log(2 * d)) + 1):
-            K = math.ceil(1e6 * k * logN / math.log(2 * d))
-            rho = (2 * d) ** (-1 / k) / 64
-            require(K * math.log(2 * rho) <= -1e6 * logN)
-            require(K * math.log(2 * d) < 1000001 * k * logN)
-            require(1 / 256 - 4 / 100000 > 3 * math.exp(-min(100, logN)))
-            require(2 * rho**2 / (1 - rho**2) < 0.02)
-        require(-0.5 * 100**2 + 61 < -400)
-        require(4 - 2 * (10**4) ** 2 < -200000)
-        require(4 + 1000 - 15000 < -10000)
-        require(50000 * math.log(2) > 30001)
-        require((16 / 4096 + 64 / 4096**2) < 0.02)
-        require(math.log(2 * 0.125**0.5) < -0.34)  # per median group
-        require(1 + math.log(1 + 1e20) < 30 * math.log(10))
-        STATS["budget_dimensions"] += 1
-    # Exact scalar endpoint polynomial moment with Beta(2,1) weights.
-    for k in range(1, 21):
-        # p=(1-x)^k has its maximum at 0 and a steep derivative.
-        val = sum(Rat(2 * (-1) ** j * math.comb(k, j), j + 2) for j in range(k + 1))
-        require(val == Rat(2, (k + 1) * (k + 2)) and val >= Rat(1, 128 * (k + 1) ** 6))
-    # Nonnegative martingale, exact enumeration with asymmetric large jumps.
-    for prob in (Rat(1, 2), Rat(1, 31), Rat(1, 4097)):
-        bag = [(Rat(1), Rat(1), Rat(0), False)]
-        for _ in range(6):
-            nxt = []
-            for mass, y, sq, hit in bag:
-                for p, z in ((prob, y * (1 + 1 / prob) / 2), (1 - prob, y / 2)):
-                    nxt.append((mass * p, z, sq + (y - z) ** 2, hit or z > 4))
-            bag = nxt
-        require(sum(m * y for m, y, s, h in bag) == 1)
-        require(sum(m for m, y, s, h in bag if h) <= Rat(1, 4))
-        require(sum(m for m, y, s, h in bag if s <= 1024) >= Rat(1, 2))
-    # Noncommuting covariance likelihood, fourth moment by the quadratic form
-    # in the original basis and independently by the diagonal fourth moment formula.
-    for _ in range(500):
-        ang = rng.uniform(-3, 3)
-        a, b = (1 + rng.uniform(-0.013, 0.013) for _ in range(2))
-        m = (rng.uniform(-1, 1), rng.uniform(-1, 1))
-        C = spectral(ang, a, b)
-        H = sub(mul(4, inv(C)), mul(3, I))
-        u = mul(4, mv(inv(C), m))
-        direct = (
-            -2 * math.log(det(C))
-            - 0.5 * math.log(det(H))
-            - 2 * dot(m, mv(inv(C), m))
-            + 0.5 * dot(u, mv(inv(H), u))
-        )
-        diag = sum(
-            -1.5 * math.log(t)
-            - 0.5 * math.log(4 - 3 * t)
-            + 6 * dot(m, unit(w)) ** 2 / (4 - 3 * t)
-            for t, w in [(a, ang), (b, ang + math.pi / 2)]
-        )
-        close(direct, diag, 1e-11)
-        require(0 <= diag + 1e-12 <= 8 * dot(m, m) + 0.01)
-    print(
-        "Numerical budgets, endpoint integrals, exact martingale trees and likelihoods passed"
-    )
+    def dist(x, y):
+        return hypot(x[0] - y[0], x[1] - y[1])
 
+    def clip_poly(poly, u, b):
+        """Intersect a closed polygon with u.z >= b."""
+        out = []
+        p = poly[-1]
+        a = dot(u, p) - b
+        for q in poly:
+            t = dot(u, q) - b
+            if (a < 0) != (t < 0):
+                out.append(plus(p, plus(q, p, -1), a / (a - t)))
+            if t >= 0:
+                out.append(q)
+            p, a = q, t
+        return out
 
-def chart_case(x):
-    # Variational optimum gap in a quadratic instance with arbitrary factor.
-    b = 1 + x[0]
-    p = 10 ** (6 * x[1] - 3)
-    q = 10 ** (6 * x[2] - 3)
-    m = 100 * x[3] - 50
-    old = 0.5 * (p * p + q * q + m * m - 2) - math.log(p * q)
-    new = 0.5 * (b * (p * p + q * q + m * m) - 2) - math.log(b * p * q)
-    price = b * old + (b - 1) * math.sqrt(max(0, 4 * old)) + 2 * (b - 1 - math.log(b))
-    require(old >= -1e-9 and new <= price + 1e-8 * (1 + price))
-    require(old >= p + q - 2 - math.log(p * q) - 1e-9 * (1 + old))
-    y = 2 + 10 ** (10 * x[4] - 5)
-    require(y / 8 <= y - 1 - math.log(y))
-    C = 5 + 30 * x[5]
-    clipped = min(C, (1 + y) / 2)
-    require(math.log(((1 + y) / 2) / clipped) <= y / C + 1e-12)
-    # Covariance perturbation from the proposal and a noncommuting local step.
-    r = 1 / 4096
-    den = spectral(5 * x[6], 0.125 + x[7], 0.126 + 8 * x[8])
-    pert = mul(r * x[9], quadratic(unit(6 * x[10])))
-    tgt = add(den, pert)
-    relative = mm(inv(den), mm(mm(tgt, tgt), inv(den)))
-    require(norm(sub(relative, I)) <= 16 * r + 64 * r * r + 1e-11)
-    # Suffix whitening and covariance restoration, with a noncommuting suffix.
-    S = mul(0.48, quadratic(unit(x[1] * 6)))
-    inc = mul(0.49, quadratic(unit(x[2] * 6)))
-    t = x[11] / 64
-    Ci = sub(I, mul(t * t, S))
-    combined = add(mul(t * t, sub(I, inc)), sub(Ci, mul(t * t, I)))
-    require(norm(sub(combined, sub(I, mul(t * t, add(S, inc))))) < 1e-11)
-    # Positive-form comparison for the directional lower bound in the frame argument.
-    M = spectral(x[4] * 6, 0.9 + x[0], 1 + x[2])
-    # M_s between M/2 and 2M, non-commuting.
-    a = unit(x[5] * 6)
-    Ms = add(mul(0.5, M), mul(1.5 / dot(a, mv(inv(M), a)), quadratic(a)))
-    v = (1, 0)
-    A, B = 100 * x[8], 20 * x[9] - 10
-    direction = (A - t, B)
-    pay = dot(v, mv(Ms, direction))
-    lower = 0.45 * M[0] * A - 3 * t * M[0] - 4 * math.sqrt(M[0]) * abs(B)
-    require(pay + 1e-9 >= lower)
-    return (new / max(1e-10, price), norm(sub(relative, I)), lower - pay), int(
-        new > b * old + 0.001
-    )
+    def minimize(poly, fg):
+        """Return an incumbent and its attained value, an upper bound on the minimum."""
+        val = math.inf
+        for _ in range(150):
+            x = (
+                fsum(p[0] for p in poly) / len(poly),
+                fsum(p[1] for p in poly) / len(poly),
+            )
+            f, g = fg(x)
+            if f < val:
+                val, z = f, x
+            if max(dot(g, plus(x, p, -1)) for p in poly) < 3.0e-11:
+                break
+            sub = clip_poly(poly, times(g, -1), -dot(x, g))
+            if not sub:
+                break
+            poly = sub
+        return z, val
 
+    def phi(a, s, t):
+        return max(0.0, max(0.0, 4 * a - s) ** 2 - t) / (16 * a * a)
 
-def local_prox_case(x):
-    # 1D box, exact optima at each step. Covers both changing active faces.
-    a = 10 ** (4 * x[0] - 2)
-    c = 8 * x[1] - 4
-    u = 2 * x[2] - 1
-    v = 2 * x[3] - 1
-    w = 10 ** (6 * x[4] - 3)
-    t = 0.01 + 0.4 * x[5]
-    proj = lambda z: max(-1, min(1, z))
+    BETA = 512.0
+    TAU = 0.0001
 
-    def trial(t):
-        y = u + t * (v - u)
-        kap = w * t * t / (1 - t)
-        z = proj((y + kap * a * c) / (1 + kap * a))
-        return y, kap, z
+    class Predict:
+        def __init__(self, box):
+            self.poly = box
+            self.rows = []
+            self.D = 1.0
+            self.lin = self.off = self.v2 = self.paid = 0.0
+            self.y2 = self.reward = 0.0
 
-    y, kap, z = trial(t)
-    yp, kapp, zp = trial(t + 1e-5)
-    require(abs(z - zp) <= abs(y - yp) + a * (1 + abs(c)) * abs(kap - kapp) + 1e-11)
-    # Inexact gradient steps with additive perturbations and a geometric budget.
-    hess = a + 1 / kap
-    step = (0.05 + 0.94 * x[6]) / hess
-    theta = 1 - hess * step
-    zz, eps = y, 0.01 * x[7]
-    e = abs(y - z)
-    for j in range(5):
-        grad = a * (zz - c) + (zz - y) / kap
-        zz = proj(zz - step * (grad + eps * (2 * x[8 + j] - 1)))
-        e = theta * e + step * eps
-        require(abs(zz - z) <= e + 1e-10)
-    # Check that a rejected prediction separates the whole compatible interval.
-    m = 2 * x[10] - 1
-    rad = 0.03
-    y = u + t * (m - u)
-    lo, hi = max(-1, y - rad), min(1, y + rad)
-    best = proj(c)
-    sol = max(lo, min(hi, c))
-    obj = lambda x: a * (x - c) ** 2 / 2
-    failed = obj(sol) > (1 - t) * obj(u) + t * obj(best) + 1e-10
-    if failed:
-        require(t * abs(best - m) >= rad - 1e-10, "separation", x)
-    return (abs(z - zp), abs(zz - z), obj(sol) - (1 - t) * obj(u) - t * obj(best)), int(
-        failed
-    )
+        def fg(self, z, price=None, base=None, new=None):
+            x, y = z
+            val = 0.5 * (BETA * y * y + TAU * x * x) + self.lin * x + self.off
+            g = (TAU * x + self.lin, BETA * y)
+            for e, b, a, t, _ in self.rows:
+                s = dot(e, z) - b
+                if base is not None:
+                    r = 4 * a - dot(e, base) + b
+                    if r <= 0:
+                        continue
+                    t = (0.5 * (r + t / r)) ** 2
+                part = phi(a, s, t)
+                val += part
+                if part:
+                    g = plus(g, e, -(4 * a - s) / (8 * a * a))
+            if price is not None:
+                u = x - price
+                l = u * u / self.D
+                den = 1 + sqrt(1 + l)
+                val += BETA * (l / den - log1p(0.5 * l / den))
+                g = plus(g, (BETA * u / (self.D * den), 0.0))
+            if new:
+                e, b = new
+                s = dot(e, z) - b
+                val -= 0.375 * log(s)
+                g = plus(g, e, -0.375 / s)
+            return val, g
 
+        def predict(self, price):
+            self.price = price
+            self.m, _ = minimize(self.poly, lambda z: self.fg(z, price))
+            return self.m
 
-def adaptive_search(deadline, rng):
-    groups = [
-        (reverse_case, 13),
-        (signal_case, 13),
-        (allocation_case, 39),
-        (family_case, 13),
-        (chart_case, 12),
-        (local_prox_case, 13),
-    ]
-    archive = [[(-math.inf, None) for _ in range(3)] for _ in groups]
-    killed = [0] * len(groups)
-    n = 0
-    while time.monotonic() < deadline or n < 240:
-        for _ in range(12):
-            j = n % len(groups)
-            f, size = groups[j]
-            target = (n // len(groups)) % 3
-            base = archive[j][target][1]
-            if base is None or rng.random() < 0.28:
-                x = [rng.random() for i in range(size)]
+        def cut(self, e, star):
+            m, c = self.m, self.price
+            b = dot(e, m)
+            check(
+                dot(e, star) - b >= 2 - 1.0e-7 and hypot(*e) <= 1 + 1.0e-9,
+                "target cut",
+                m,
+                e,
+                star,
+            )
+            self.poly = clip_poly(self.poly, e, b + 1.0)
+            check(self.poly, "empty polygon")
+            z, _ = minimize(self.poly, lambda x: self.fg(x, c, m, (e, b)))
+            p = plus(z, m, -1)
+            a = dot(e, p)
+            check(a >= 1 - 1.0e-7, "infeasible update")
+            u, u0 = z[0] - c, m[0] - c
+            v = u / (self.D * (1 + sqrt(1 + u * u / self.D)))
+            old = self.D
+            self.D += 2 * (u * u + u0 * u0)
+            self.v2 += v * v
+            self.lin += BETA * v
+            self.off -= BETA * v * c
+            self.y2 += p[1] * p[1]
+            self.reward += v * (star[0] - c)
+            for row in self.rows:
+                row[3] += dot(row[0], p) ** 2
+                counts["old_cut_updates"] += 1
+            self.rows.append([e, b, a, 0.0, p])
+            self.paid += 0.5625 + BETA * 0.5 * p[1] ** 2 + 18 * log(self.D / old)
+            # Search the frozen objective for a smaller attained value. A small
+            # difference between the two incumbents does not certify optimality.
+            _, incumbent = minimize(self.poly, self.fg)
+            recorded = self.fg(z)[0]
+            close("frozen_value_difference", recorded - incumbent, 3.0e-5)
+            check(
+                min(incumbent, recorded) >= self.paid - 5.0e-5,
+                "attained value below payment",
+                incumbent,
+                recorded,
+                self.paid,
+            )
+            counts["frozen_searches"] += 1
+            check(self.v2 + 1 / self.D <= 1 + 1.0e-10, "column budget")
+            xx, xy, yy = 1.0, 0.0, 1.0
+            total = 0.0
+            for e1, b1, a1, t1, p1 in reversed(self.rows):
+                x, y = e1
+                close(
+                    "future_squares",
+                    (x * x * (xx - 1) + 2 * x * y * xy + y * y * (yy - 1) - t1)
+                    / (1 + t1),
+                    1e-8,
+                )
+                total += phi(a1, dot(e1, star) - b1, t1)
+                xx += p1[0] ** 2
+                xy += p1[0] * p1[1]
+                yy += p1[1] ** 2
+            ld = log(xx * yy - xy * xy)
+            check(
+                total <= 18 * ld + 1.0e-7 and ld <= log(self.D) + self.y2 + 1.0e-7,
+                "reverse count",
+            )
+            check(
+                0.5 * len(self.rows)
+                <= 0.5 * TAU * star[0] ** 2
+                + BETA * (0.5 * star[1] ** 2 + self.reward)
+                + 1.0e-6,
+                "prefix",
+            )
+            counts["cuts"] += 1
+            return v
+
+    def normal_pdf(z):
+        return exp(-z * z / 2) / sqrt(2 * pi)
+
+    @functools.lru_cache(None)
+    def rule(m):
+        # m points per Gaussian standard deviation. Extend to nine deviations.
+        return [(j / m, normal_pdf(j / m) / m) for j in range(-9 * m, 9 * m + 1)]
+
+    class Oracle:
+        """f(u)=offset+l*u+k*abs(u). The physical extension is piecewise affine."""
+
+        def __init__(self, l, k, grad):
+            self.l, self.k, self.grad = l, k, grad
+            self.offset = 37.0
+            self.intercept = 0.0
+            self.ridges = [(-1, 1.0), (1, 1.0), (0, k)]
+            self.calls = 0
+
+        def batch(self, points):
+            endpoints = [p / max(1.0, abs(p)) for p in points]
+            self.calls += len(points)
+            if self.grad:
+                flip = -1 if sum(endpoints) < 0 else 1
+                ans = []
+                for u in endpoints:
+                    check(abs(0.5 * u) < 1, "open ray")
+                    # One cell is exact on each such ray, ties may see the batch.
+                    slope = self.l + self.k * (1 if u > 0 else -1 if u < 0 else flip)
+                    ans.append(slope * u)
             else:
-                x = base[:]
-                STATS["mutations"] += 1
-                step = 10 ** rng.uniform(-5, -0.1)
-                for _ in range(rng.randint(1, 6)):
-                    k = rng.randrange(size)
-                    x[k] = max(0, min(1, x[k] + rng.gauss(0, step)))
-            try:
-                scores, control = f(x)
-            except Exception:
-                print("Reproduce with", f.__name__, x)
-                raise
-            for k, s in enumerate(scores):
-                require(math.isfinite(s), f.__name__)
-                if s > archive[j][k][0]:
-                    archive[j][k] = (s, x[:])
-                    STATS["records"] += 1
-            killed[j] += control
-            n += 1
-        # Balance the discrete attacks with the numerical ones.
-        block_test(rng)
-        if n % 60 == 0:
-            f = randomized_table(rng.randint(2, 6), rng)
-            require(is_sub(f))
-            simulate_phases(f, rng)
-            extension_test(f, rng)
-        if n % 600 == 0:
-            transcripts(rng)
-    STATS["analytic_trials"] = n
-    for j, (f, _) in enumerate(groups):
-        for k, (s, x) in enumerate(archive[j]):
-            require(f(x)[0][k] == s, "replay", f.__name__, k)
-        print(f.__name__, "trials", n // len(groups), "stress events", killed[j])
-    # Stress-event frequencies are diagnostic. Correctness uses the predicates.
+                self.calls += 1
+                ans = [
+                    (self.offset + self.l * u + self.k * abs(u)) - self.offset
+                    for u in endpoints
+                ]
+            return [(2 + v) * max(1.0, abs(p)) for p, v in zip(points, ans)]
+
+    class DiagonalSFM:
+        """The global value 2+p(t,t) for a signed two-element example."""
+
+        def __init__(self, total):
+            self.calls = 0
+            self.f = (37, 54, 54, 37 + total)
+            D, Q = 4, 4**12
+            parent = 2 * max(17, abs(17 - total))
+            self.table = [
+                ((v - 37) * Q // parent + count(i) * (2 - count(i))) / Q
+                for i, v in enumerate(self.f)
+            ]
+            check(is_sub(self.table), "rounded table")
+            self.l = (Q * total // parent) / (10 * D**2 * Q)
+            self.penalty = 8 * D / (10 * D**2)
+            # Diagonal restriction of the two-coordinate cube penalty.
+            self.intercept = 2 - self.penalty / 2
+            self.ridges = [(0, self.penalty / 2), (1, self.penalty / 2)]
+
+        def batch(self, points):
+            self.calls += 3 * len(points)
+            out = []
+            for i, x in enumerate(points):
+                h = self.table
+                first = 1 + i % 2
+                greedy = h[first] * x + (h[3] - h[first]) * x
+                cost = 32 * max(0, -x, x - 1)
+                out.append(2 + (greedy + cost) / 160)
+            return out
+
+    class Chart:
+        def __init__(self, oracle, x, R, A, sigma, mu, correction=0.0):
+            self.o, self.x, self.R, self.A = oracle, x, R, A
+            self.sigma, self.mu, self.corr = sigma, mu, correction
+            # Exact cell integration for the toy oracle by linear interpolation.
+            # The second calculation uses ridge data instead of these replies.
+            v = oracle.batch([-2.0, -1.0, 0.0, 1.0, 2.0])
+            self.base = v[0]
+            self.slope = v[1] - v[0]
+            self.jumps = [(i - 1.0, v[i + 2] - 2 * v[i + 1] + v[i]) for i in range(3)]
+            self.lines = [
+                (v[i] - (i - 2) * (v[i + 1] - v[i]), v[i + 1] - v[i]) for i in range(4)
+            ]
+
+        def score(self, y, extra=0.0):
+            """Integrate the smoothing score on four affine cells, independently of obs().
+            Given the standardized sum of the two Gaussian noises, the
+            conditional second score is (z^2-1)/s^2. Its first two integrals
+            at a cell endpoint use -z phi(z) and -(1+z^2) phi(z)."""
+            p = self.x + self.R * y
+            s = hypot(self.sigma, self.R * extra)
+            lo = lo1 = total = 0.0
+            for i, (a, b) in enumerate(self.lines):
+                if i < 3:
+                    z = (i - 1.0 - p) / s
+                    phi = normal_pdf(z)
+                    hi, hi1 = -z * phi, -(1 + z * z) * phi
+                else:
+                    hi = hi1 = 0.0
+                total += (a + b * p) * (hi - lo) + b * s * (hi1 - lo1)
+                lo, lo1 = hi, hi1
+            return self.A * self.R**2 * (total / (s * s) + self.mu)
+
+        def obs(self, y, extra=0.0):
+            """Conditional value, slope and Hessian from an oracle stencil.
+            The positive-part integral and its two Gaussian scores are exact."""
+            x = self.x + self.R * y
+            s = hypot(self.sigma, self.R * extra)
+            f, g, h = self.base + self.slope * (x + 2), self.slope, 0.0
+            for t, b in self.jumps:
+                z = (x - t) / s
+                w, p = 0.5 * erfc(-z / sqrt(2)), normal_pdf(z)
+                f += b * ((x - t) * w + s * p)
+                g += b * w
+                h += b * p / s
+            return (
+                self.A * (f + 0.5 * self.mu * (x * x + (self.R * extra) ** 2)),
+                self.A * self.R * (g + self.mu * x),
+                self.A * self.R**2 * (h + self.mu),
+            )
+
+        def exact(self, z):
+            a, p = z
+            x, l = self.x + self.R * a, self.o.l
+            s = hypot(self.sigma, p * self.R)
+            f, g, h = self.o.intercept + l * x, l, 0.0
+            for knot, w in self.o.ridges:
+                v = x - knot
+                t = erf(v / (sqrt(2) * s))
+                u = sqrt(2 / pi) * exp(-0.5 * (v / s) ** 2)
+                f += w * (v * t + s * u)
+                g += w * t
+                h += w * u / s
+            return (
+                self.A * (f + 0.5 * self.mu * (x * x + (self.R * p) ** 2)) - log(p),
+                (
+                    self.A * self.R * (g + self.mu * x),
+                    self.A * self.R**2 * (h + self.mu) * p - 1 / p,
+                ),
+            )
+
+        def target(self):
+            # Independent bisections for the benchmark and correct bin only.
+            pl, pu = FLOOR, CEIL
+            for _ in range(50):
+                p = (pl + pu) / 2
+                al, au = -LIMIT, LIMIT
+                for _ in range(50):
+                    a = 0.5 * (al + au)
+                    if self.exact((a, p))[1][0] > 0:
+                        au = a
+                    else:
+                        al = a
+                if self.exact((a, p))[1][1] > 0:
+                    pu = p
+                else:
+                    pl = p
+            return a, p
+
+        def local_pool(self, y, m):
+            a, p = y
+            pool = [
+                (a + p * w, wt * self.obs(a + p * w)[0], 0.5 * w * w)
+                for w, wt in rule(m)
+            ]
+
+            def fg(z):
+                a1, p1 = z
+                t, g, h = 0.0, 0.0, 0.0
+                for v, w, c in pool:
+                    u = (v - a1) / p1
+                    obs = w * exp(min(40.0, c - u * u * 0.5)) * p / p1
+                    t += obs
+                    g += u * obs
+                    h += (u * u - 1) * obs
+                return t - log(p1), (g / p1, (h - 1) / p1)
+
+            return fg
+
+    LIMIT, FLOOR, CEIL = 8.0, 0.0625, 4.0
+    HX, H, RAD = 0.105, 0.075, 0.055
+    THETA = RAD / (4 * H)
+    TOL = 1.0e-5
+
+    def local(chart, y, cur, b):
+        """Refine any suspect local constraint or gap against closed formulas."""
+        for m in (1, 2, 4, 8, 16, 32, 64):
+            fg = chart.local_pool(y, m)
+            ref = chart.local_pool(cur, m)(cur)[0]
+
+            def project(x):
+                v = ((x[0] - y[0]) * H / HX, x[1] - y[1])
+                v = times(v, min(1.0, RAD / max(hypot(*v), 1.0e-25)))
+                return max(-LIMIT, min(LIMIT, y[0] + v[0] * HX / H)), max(
+                    FLOOR, min(CEIL, y[1] + v[1])
+                )
+
+            z = y
+            for _ in range(90):
+                f, g = fg(z)
+                # Steepest step in local coordinates. The test boxes are inactive.
+                q = project(plus(z, ((HX / H) ** 2 * g[0], g[1]), -0.11 * z[1] ** 2))
+                if dist(q, z) < 1.0e-10:
+                    break
+                z = q
+            f, g = fg(z)
+            val, gg = chart.exact(z)
+            err = max(abs(f - val), dist(g, gg), abs(ref - chart.exact(cur)[0]))
+            vi = dot(g, plus(z, y, -1)) + RAD * hypot(g[0] * HX / H, g[1])
+            fail = f > (1 - THETA) * ref + THETA * b + TOL
+            if err > 1.0e-8 or vi > TOL / 100:
+                counts["local_refinements"] += 1
+                if fail and val <= (1 - THETA) * chart.exact(cur)[0] + THETA * b + TOL:
+                    counts["spurious_cuts"] += 1
+                continue
+            close("local_score", err, 1e-8)
+            check(
+                hypot((z[0] - y[0]) * H / HX, z[1] - y[1]) <= RAD + 1.0e-9, "locality"
+            )
+            if not fail:
+                return z, None
+            direction = (-THETA * HX * g[0], -THETA * H * g[1])
+            rhs = dot(g, plus(y, z, -1)) + TOL / 3
+            check(
+                rhs > 3 * hypot(*direction), "invalid empirical plane", rhs, direction
+            )
+            # In these tests the plane itself gives the separating normal.
+            return cur, times(direction, 1 / hypot(*direction))
+        raise AssertionError(("local unresolved", y, cur, err, vi))
+
+    def residual(chart, v, nd, score=False):
+        if not score:
+            return chart.obs(0.0, 1.0)[2] - fsum(
+                c * chart.obs(t * v, sqrt(1 - t * t))[2] for t, _, _, c in nd
+            )
+        # Integrate the uniform random index and the inner Gaussian noises.
+        return (
+            chart.score(0.0, 1.0)
+            + chart.corr
+            - fsum(
+                c * (chart.score(t * v, sqrt(1 - t * t)) + chart.corr)
+                for t, _, _, c in nd
+            )
+        )
+
+    def aux(chart, M, S, nd, m, q=0.0, direct=False, score=False):
+        """Integrate both independent copies conditional on each shared v.
+        direct=True evaluates the tangent at q for a separate drift test."""
+        G = dG = tangent = b0 = energy = de = 0.0
+        for t, b, g, _ in nd:
+            s = sqrt(1 - t * t * S)
+            for z, r in rule(m):
+                y = t * M + s * z
+                if score and not direct:
+                    h = chart.score(y)
+                else:
+                    f, gf, h = chart.obs(y)
+                h += chart.corr
+                G += b * r * h
+                dG += b * t * r * h * z / s
+                b0 += g * t * r * y * h
+                if direct:
+                    gf += y * chart.corr
+                    tangent += (
+                        g
+                        * r
+                        * (
+                            chart.obs(q)[0]
+                            + 0.5 * chart.corr * (q * q - y * y)
+                            - f
+                            + gf * (y - q)
+                        )
+                    )
+        s = sqrt(1 - S)
+        for z, r in rule(m):
+            v = M + s * z
+            # Independence given v lets us take this product of conditional
+            # integrals. raw_pair() separately samples the signed probes.
+            obs = residual(chart, v, nd, score) * residual(chart, v, nd, score)
+            energy += r * obs
+            de += r * z * obs / s
+        return G, dG, b0, energy, de, tangent
+
+    def compare_aux(chart, M, S, nd, eta):
+        """Compare inputs against one fixed reference, with a shared final outer grid."""
+        ref = aux(chart, M, S, nd, 24)
+        # The first evaluation is discarded unconditionally. It is not a
+        # convergence comparison with the next resolution.
+        aux(chart, M, S, nd, 1, score=True)
+        counts["forced_aux_passes"] += 1
+        for m in (2, 4, 8, 16, 24):
+            a = aux(chart, M, S, nd, m, score=True)
+            err = max(abs(i - j) for i, j in zip(ref, a)) / eta
+            counts["fixed_reference_comparisons"] += 1
+            if err < 2.0e-8:
+                close("accepted_input_difference_over_eta", err, 2.0e-8)
+                return a
+            counts["aux_refinements"] += 1
+        raise AssertionError("unresolved auxiliary input comparison")
+
+    class Marks:
+        def __init__(self, G):
+            self.rows = [[1 << k, G, 0.0, 0.0] for k in range(8)]
+            self.G, self.a, self.i = G, 0.125, 0
+            self.total = len(self.rows)
+
+        def Q(self):
+            return sum(exp(x / 16) * self.a / (16 * s * s) for _, s, x, _ in self.rows)
+
+        def move(self, G):
+            self.i += 1
+            check(G >= self.a, "curvature", G)
+            old = self.total + self.Q() * (G - self.G)
+            self.total = 0.0
+            for row in self.rows:
+                size, s, x, v = row
+                mark = exp(x / 16) * (1 + self.a * (G - s) / (16 * s * s))
+                check(mark >= 0, "negative mark")
+                if self.i % size:
+                    self.total += mark
+                    continue
+                d = self.a * (1 / G - 1 / s)
+                x += d * d / 2 - d
+                row[1:] = G, x, v + d * d
+                check(exp(x / 16) <= mark + 1e-10, "reset")
+                self.total += exp(x / 16)
+                counts["scalar_resets"] += 1
+            self.G = G
+            check(self.total <= old + 1.0e-9, "old price after reset")
+
+    def tilted(rng, L):
+        u = abs(rng.gauss(0, 1))
+        return u if 2 * rng.random() - 1 <= min(1, u / L) else -u
+
+    def solve(chart, rng):
+        nd = nodes(3, 0.5)
+        eta = nd[0][0] / 4
+        q, pstar = chart.target()
+        star = (q / HX, pstar / H)
+        optimum = chart.exact((q, pstar))[0]
+        b = math.ceil(optimum * 1.0e7) / 1.0e7
+        cur = (0.0, 1.0)
+        box = [
+            (x / HX, y / H)
+            for x, y in [(-LIMIT, FLOOR), (LIMIT, FLOOR), (LIMIT, CEIL), (-LIMIT, CEIL)]
+        ]
+        pred = Predict(box)
+        M = S = 0.0
+        marks = None
+        accepted = 0
+        for _ in range(160):
+            G, dG, b0, E, bE, _ = compare_aux(chart, M, S, nd, eta)
+            check(G > 0.25 and E >= 0, "auxiliary guard")
+            if marks is None:
+                marks = Marks(G)
+            else:
+                marks.move(G)
+            price = (b0 + 10 * bE + 0.05 * dG * marks.Q()) / (eta * HX * G)
+            m = pred.predict(price)
+            while True:
+                y = plus(times(cur, 1 - THETA), (HX * m[0], H * m[1]), THETA)
+                z, e = local(chart, y, cur, b)
+                if e is not None:
+                    break
+                check(
+                    chart.exact(z)[0]
+                    <= (1 - THETA) * chart.exact(cur)[0] + THETA * b + 1.01 * TOL,
+                    "acceptance",
+                )
+                cur = z
+                accepted += 1
+                counts["acceptances"] += 1
+                if (
+                    accepted >= 38
+                    or chart.obs(cur[0], cur[1])[0] - log(cur[1]) - b < 2.0e-6
+                ):
+                    gap = chart.exact(cur)[0] - optimum
+                    close("box_gap", gap, 0.002)
+                    return cur
+            v = pred.cut(e, star)
+            w = v / (5 * G)
+            S += w * w
+            check(S <= 0.5, "covariance", S)
+            M += w * tilted(rng, 8)
+            counts["biased_steps"] += 1
+        raise AssertionError("toy horizon")
+
+    def integrated(grad, seed):
+        rng = random.Random(seed)
+        sign = rng.choice([-1, 1])
+        o = Oracle(sign * rng.uniform(0.58, 0.78), rng.uniform(0.055, 0.18), grad)
+        A, mu, sig = 0.5, 0.28, 0.33
+        x, R = 0.0, 1 / sqrt(mu * A)
+        before = counts["cuts"]
+        for j in range(4):
+            A *= 2
+            ch = Chart(o, x, R, A, sig, mu)
+            a, p = solve(ch, rng)
+            x, R = x + R * a, R * p
+            check(R > 0 and abs(x) < 5, "frame")
+            counts["chart_updates"] += 1
+        out = x / max(1.0, abs(x))
+        gap = o.l * out + o.k * abs(out) + abs(o.l) - o.k
+        check(abs(out) <= 1 and 0 <= gap + 1.0e-12 and gap < 0.55, "projected gap", gap)
+        counts["mixed_runs"] += int(counts["cuts"] - before >= 2)
+        worst["toy_output_gap"] = max(worst["toy_output_gap"], gap)
+        counts["stencil_calls"] += o.calls
+        counts["gradient_runs" if grad else "value_runs"] += 1
+
+    def integrated_sfm(total, seed):
+        # Keep the auxiliary estimator and both prediction problems. Here the
+        # oracle has no unit-ball normalization or derivative interface.
+        rng = random.Random(seed)
+        oracle = DiagonalSFM(total)
+        A, mu, sigma = 8.0, 0.04, 0.33
+        x, R = 0.0, 1 / sqrt(mu * A)
+        before = counts["cuts"]
+        accepted = counts["acceptances"]
+        for _ in range(4):
+            A *= 2
+            chart = Chart(oracle, x, R, A, sigma, mu)
+            a, p = solve(chart, rng)
+            x, R = x + R * a, R * p
+            check(R > 0 and abs(x) < 5, "SFM frame")
+            counts["sfm_chart_updates"] += 1
+        clipped = max(0.0, min(1.0, x))
+        raw, cube = oracle.batch([x, clipped])
+        check(raw + 1e-12 >= cube, "SFM clipping")
+        close("sfm_cube", cube - 2 - oracle.l * clipped, 2e-14)
+        # The prefix step uses actual rounded values, including the empty set.
+        for first in (1, 2):
+            j = min((0, first, 3), key=oracle.table.__getitem__)
+            check(oracle.f[j] == min(oracle.f), "SFM prefix")
+        counts["sfm_cuts"] += counts["cuts"] - before
+        counts["sfm_acceptances"] += counts["acceptances"] - accepted
+        counts["sfm_runs"] += 1
+
+    def drift(rng):
+        ch = Chart(
+            Oracle(0.47, 0.27, False),
+            rng.uniform(-0.5, 0.6),
+            0.79,
+            1.2,
+            0.6,
+            0.24,
+            0.11,
+        )
+        M, S = rng.uniform(-1.3, 1.3), rng.uniform(0.02, 0.21)
+        nd = nodes(2, 0.7)
+        eta = nd[0][0] / 4
+        q = rng.uniform(-1, 1)
+        G, dG, b0, E, bE, T = aux(ch, M, S, nd, 8, q, True)
+        check(T >= 0, "tangent")
+        # Explicitly test the common outer score and an incorrect replacement.
+        vals = [(z, wt, residual(ch, M + sqrt(1 - S) * z, nd)) for z, wt in rule(8)]
+        wrong = (
+            2
+            * sum(p * r for z, p, r in vals)
+            * sum(z * p * r for z, p, r in vals)
+            / sqrt(1 - S)
+        )
+        check(E >= -1.0e-12, "negative energy")
+        if abs(wrong - bE) > 1.0e-5:
+            counts["independent_outer_detected"] += 1
+        Q = rng.uniform(0.3, 1.5)
+        ew, gw = 4.2, 0.7
+        c = (b0 + ew * bE + gw * Q * dG) / (eta * HX * G)
+        v = rng.choice([-1, 1]) * rng.uniform(0.3, 0.7)
+        B, L = 2.0, 9.0
+        w = v / (B * G)
+        check(S + w * w <= 0.5, "scalar size")
+        expected = -(eta * HX / (B * L)) * v * (q / HX - c)
+        kept = False
+        for m in (1, 2, 3, 4, 6, 8):
+            total = 0.0
+            opposite = 0.0
+            for z, wt in rule(m):
+                G1, _, _, E1, _, T1 = aux(ch, M + w * z, S + w * w, nd, m, q, True)
+                total += (
+                    wt
+                    * (1 + min(1, max(-1, z / L)))
+                    * ((T1 - T) + ew * (E1 - E) + gw * Q * (G1 - G))
+                )
+                opposite += (
+                    wt
+                    * (1 - min(1, max(-1, z / L)))
+                    * ((T1 - T) + ew * (E1 - E) + gw * Q * (G1 - G))
+                )
+            if abs(total - expected) < 3.0e-10:
+                close("drift", total - expected, 3.0e-10)
+                counts["drift_identities"] += 1
+                if abs(expected) > 1.0e-5:
+                    check(abs(opposite - expected) > 1.0e-5, "reversed bias undetected")
+                    counts["reversed_bias_detected"] += 1
+                kept = True
+                break
+            counts["drift_refinements"] += 1
+        check(kept, "drift unresolved", total, expected)
+
+    def raw_pair(rng, n=5000):
+        # Genuine unintegrated two-probe rows, both query points fixed first.
+        # Random stencils cover both oracle interfaces. This is a moment
+        # diagnostic. It has sampling noise even for correct code.
+        o = Oracle(0.25, 0.66, rng.randrange(2))
+        ch = Chart(o, 0.23, 0.95, 1.0, 0.81, 0.45, 0.13)
+        M, S = 0.94, 0.18
+        nd = nodes(1, 0.77)
+        true = aux(ch, M, S, nd, 16)
+        sq = sqrt(1 - S)
+        sums, sqs = [0.0] * 3, [0.0] * 3
+        for _ in range(n):
+            z = rng.gauss(0.0, 1.0)
+            v = M + sq * z
+            args = []
+            for j in range(2):
+                b = 0.77 if rng.getrandbits(1) else 0.0
+                y = b * v + sqrt(1 - b * b) * rng.gauss(0.0, 1.0)
+                p = ch.x + ch.R * y
+                noise = rng.gauss(0.0, 1.0)
+                args.append((p + ch.sigma * noise, (noise**2 - 1), -2 if b else 2))
+            replies = o.batch([a[0] for a in args])
+            a, b = [
+                sg * (ch.A * ch.R**2 * (r * score / ch.sigma**2 + ch.mu) + ch.corr)
+                for r, (_, score, sg) in zip(replies, args)
+            ]
+            for i, u in enumerate((a * b, a * b * z / sq, a * a)):
+                sums[i] += u
+                sqs[i] += u * u
+        for i, y in enumerate((true[3], true[4])):
+            dev = abs(sums[i] - n * y) / sqrt(max(1.0e-30, sqs[i] - sums[i] ** 2 / n))
+            close("pair_studentized", dev, 10.0)
+        check(sums[2] / n > true[3] + 1.0, "single-probe variance control")
+        counts["single_probe_detected"] += 1
+        counts["raw_pairs"] += n
+
+    # Dense symmetric two-by-two matrices are stored in (11,12,22) order.
+    I = (1.0, 0.0, 1.0)
+    ZERO = (0.0, 0.0, 0.0)
+
+    def add(A, B, t=1.0):
+        return tuple(a + t * b for a, b in zip(A, B))
+
+    def scale(A, t):
+        return tuple(t * a for a in A)
+
+    def mv(A, v):
+        return A[0] * v[0] + A[1] * v[1], A[1] * v[0] + A[2] * v[1]
+
+    def rank(v):
+        return v[0] * v[0], v[0] * v[1], v[1] * v[1]
+
+    def pair(A, B):
+        return A[0] * B[0] + 2 * A[1] * B[1] + A[2] * B[2]
+
+    def tr(A):
+        return A[0] + A[2]
+
+    def eig(A):
+        m = tr(A) * 0.5
+        s = hypot(A[0] - m, A[1])
+        return m - s, m + s
+
+    def inv(A):
+        a, b, c = A
+        return scale((c, -b, a), 1 / (a * c - b * b))
+
+    def sandwich(A, B):
+        x, y = A[:2], A[1:]
+        return dot(x, mv(B, x)), dot(x, mv(B, y)), dot(y, mv(B, y))
+
+    def expm(A):
+        lo, hi = eig(A)
+        if hi - lo < 1.0e-14:
+            return scale(I, exp(lo))
+        return add(scale(I, exp(lo)), add(A, I, -lo), (exp(hi) - exp(lo)) / (hi - lo))
+
+    def matrix_path(rng, k=32):
+        a = 0.125
+
+        def fresh():
+            angle = rng.random() * pi
+            return add(
+                scale(I, rng.uniform(0.126, 0.4)),
+                rank((cos(angle), sin(angle))),
+                10 ** rng.uniform(-1.0, 2.0),
+            )
+
+        G = fresh()
+        U = [inv(G)]
+        acc = {1 << j: [ZERO, ZERO] for j in range(k.bit_length())}
+        D = I
+        S = budget = ZERO
+        for i in range(1, k + 1):
+            u0, u = [(rng.uniform(-2, 2), rng.uniform(-2, 2)) for _ in range(2)]
+            b = mv(inv(D), u)
+            v = times(b, 1 / (1 + sqrt(1 + dot(u, b))))
+            D = add(add(D, rank(u), 2), rank(u0), 2)
+            budget = add(budget, rank(v))
+            check(
+                eig(add(add(I, budget, -1), inv(D), -1))[0] >= -1.0e-8,
+                "matrix column budget",
+            )
+            S = add(S, rank(mv(U[-1], v)))
+            # The bound must include the proposal before looking at the child.
+            bound = len(acc) + 1
+            bound *= (1.0 + sum(eig(C)[1] for X, C in acc.values())) / (a * a)
+            check(eig(S)[1] <= bound, "dyadic proposal")
+            newG = fresh()
+            U.append(inv(newG))
+            for h, (X, C) in acc.items():
+                if i % h:
+                    continue
+                V = U[i - h]
+                Z = scale(add(U[i], V, -1), a)
+                Z2 = (Z[0] ** 2 + Z[1] ** 2, Z[1] * tr(Z), Z[1] ** 2 + Z[2] ** 2)
+                P = expm(scale(X, 1 / 16))
+                Q = scale(sandwich(V, P), a / 16)
+                delta = add(newG, inv(V), -1)
+                rhs = add(Z, sandwich(V, delta), a)
+                close(
+                    "inverse_identity",
+                    max(abs(c) for c in add(rhs, sandwich(Z, newG), -1 / a)),
+                    2.0e-8,
+                )
+                check(eig(add(rhs, Z2, -1))[0] >= -1.0e-8, "Loewner")
+                X = add(add(X, Z2, 0.5), Z, -1)
+                C = add(C, Z2)
+                acc[h] = [X, C]
+                mark = tr(P) + pair(Q, delta)
+                check(tr(expm(scale(X, 1 / 16))) <= mark + 5.0e-9, "trace reset", mark)
+                close(
+                    "telescope",
+                    max(abs(c) for c in add(add(X, C, -0.5), add(U[i], U[0], -1), a)),
+                    2.0e-10,
+                )
+                if abs(P[1] * (V[0] - V[2]) - V[1] * (P[0] - P[2])) > 1.0e-5:
+                    counts["noncommuting"] += 1
+                counts["matrix_resets"] += 1
+        counts["matrix_paths"] += 1
+
+    def fourier_price(rng):
+        """Check the complete vector price against a second calculation of
+        the tilted tangent and unreset marks in an oblique 2D chart.
+        F(y)=y'Ky/2 - sum amp*cos(a'y+b). Its Hessian is positive by norm."""
+        K = (1.38, 0.19, 1.17)
+        waves = [
+            ((1.25, 0.74), rng.random() * 4.0, 0.19),
+            ((-0.63, 1.42), rng.random() * 5.0, 0.16),
+        ]
+        check(eig(K)[0] > sum(dot(u, u) * c for u, b, c in waves), "Fourier PSD")
+        nd = nodes(2, 0.73)
+        eta = nd[0][0] / 4
+        M = (rng.uniform(-2, 2), rng.uniform(-2, 2))
+        S = (0.14, -0.056, 0.19)
+        Q = (0.39, -0.29, 1.4)
+        q = (0.63, -0.71)
+        ew, gw = 13.0, 0.8
+        fq = dot(q, mv(K, q)) / 2 - sum(c * cos(dot(u, q) + b) for u, b, c in waves)
+        # Matrix cosine series of the conditional residual. The two factors
+        # share V, so their averaged dot product uses sum AND difference waves.
+        terms = []
+        for u, b, c in waves:
+            r2 = dot(u, u)
+            terms.append(((0.0, 0.0), b, scale(rank(u), c * exp(-0.5 * r2))))
+            for t, _, _, l in nd:
+                terms.append(
+                    (
+                        times(u, t),
+                        b,
+                        scale(rank(u), -l * c * exp(-0.5 * (1 - t * t) * r2)),
+                    )
+                )
+        pairs = []
+        for u, b, A in terms:
+            for v, e, D in terms:
+                for sign in (1, -1):
+                    pairs.append((plus(u, v, sign), b + sign * e, 0.5 * pair(A, D)))
+
+        def evaluate(x, H):
+            G = ZERO
+            b0 = dq = de = (0.0, 0.0)
+            tang = energy = 0.0
+            for t, w, g, _ in nd:
+                m, C = times(x, t), add(I, H, -t * t)
+                mat = K
+                hy = mv(K, m)
+                lval = fq + 0.5 * (dot(m, mv(K, m)) + pair(K, C)) - dot(q, mv(K, m))
+                for u, b, c in waves:
+                    var = dot(u, mv(C, u))
+                    a = dot(u, m)
+                    h = c * exp(-0.5 * var)
+                    co, si = cos(a + b), sin(a + b)
+                    mat = add(mat, rank(u), h * co)
+                    hy = plus(hy, u, h * (a * co - var * si))
+                    lval += h * ((a - dot(q, u)) * si + (1 + var) * co)
+                    dq = plus(dq, u, -w * h * si * t * dot(u, mv(Q, u)))
+                G = add(G, mat, w)
+                b0 = plus(b0, hy, t * g)
+                tang += g * lval
+            C = add(I, H, -1)
+            for u, b, c in pairs:
+                k = c * exp(-0.5 * dot(u, mv(C, u)))
+                energy += k * cos(dot(u, x) + b)
+                de = plus(de, u, -k * sin(dot(u, x) + b))
+            check(tang >= -1.0e-9 and energy >= -1.0e-9, "nonnegative potentials")
+            return tang + ew * energy + gw * pair(Q, G), G, b0, de, dq
+
+        old, G, b0, de, dq = evaluate(M, S)
+        U = inv(G)
+        v = (rng.uniform(-0.6, 0.6), rng.uniform(-0.6, 0.6))
+        B, L = 3.0, 9.0
+        w = times(mv(U, v), 1 / B)
+        nextS = add(S, rank(w))
+        check(eig(nextS)[1] < 0.5, "2D covariance")
+        c = times(mv(U, plus(plus(b0, de, ew), dq, gw)), 1 / (eta * HX))
+        drift0 = -eta * HX / (B * L) * dot(v, plus(times(q, 1 / HX), c, -1))
+        for m in (1, 2, 4, 8):
+            drift1 = fsum(
+                p
+                * (1 + max(-1, min(z / L, 1)))
+                * (evaluate(plus(M, w, z), nextS)[0] - old)
+                for z, p in rule(m)
+            )
+            if abs(drift1 - drift0) < 5.0e-11:
+                break
+            counts["vector_refinements"] += 1
+        close("vector_price", drift1 - drift0, 5.0e-11)
+        for vec, factor, key in (
+            (de, ew, "missing_square_detected"),
+            (dq, gw, "missing_mark_detected"),
+        ):
+            if abs(drift1 - (drift0 - factor * dot(w, vec) / L)) > 1.0e-7:
+                counts[key] += 1
+        counts["vector_drifts"] += 1
+
+    def product_tree():
+        """Adaptive, coupled stake choices with exact independent step coins."""
+        states = {(F(1), F(1)): F(1)}
+        for j in range(4):
+            nxt = collections.defaultdict(F)
+            for (x, y), prob in states.items():
+                for public in [-1, 1]:
+                    s = x * (1 if x < y else -1) * public / 3
+                    t = y * (1 if y < 2 * x else -1) * public / 2
+                    for i in [-1, 1]:
+                        for k in [-1, 1]:
+                            nxt[x + i * s, y + k * t] += prob / 8
+            states = nxt
+            check(
+                sum(x * y * prob for (x, y), prob in states.items()) == 1,
+                "product process",
+            )
+            check(
+                sum(prob for (x, y), prob in states.items() if min(x, y) >= 2)
+                <= F(1, 4),
+                "product tail",
+            )
+            counts["coupled_states"] += len(states)
+        check(
+            sum((1 + F(i, 3)) * (1 + F(i, 2)) / 2 for i in [-1, 1]) > 1,
+            "shared coin control",
+        )
+
+    def ray_ties():
+        # Deliberately put the same kink at some queried midpoints. Use four
+        # legal whole-batch rules and every chain length in a short range.
+        for m in range(1, 41):
+            for k in range(m):
+                b = F(2 * k + 1, 2 * m)
+                true = 1 - 2 * b
+                for tie in (F(1), F(-1), F(0), F((-1) ** (m + k), 3)):
+                    approx = (m - 1 - 2 * k + tie) / m
+                    check(abs(approx - true) <= 2 * F(1, m), "midpoint tie")
+                    counts["ray_ties"] += 1
+
+    def guard_controls():
+        # Construct actual sharp small-curvature states using a positive
+        # Hessian bump. A low G must give a large conditional square.
+        for n in (1, 2, 3, 4, 8):
+            nd = nodes(n, 0.5)
+            M, S = 14.0 / nd[0][0], 0.48
+
+            def H(m, s):
+                return sqrt(2 / (1 + s * s)) * exp(-0.5 * m * m / (1 + s * s))
+
+            G = sum(b * H(t * M, sqrt(1 - t * t * S)) for t, b, _, _ in nd)
+            E = 0.0
+            for z, wt in rule(8):
+                v = M + sqrt(1 - S) * z
+                E += (
+                    wt
+                    * (1 - sum(c * H(t * v, sqrt(1 - t * t)) for t, _, _, c in nd)) ** 2
+                )
+            check(
+                G < 0.25 and E > 0.9 and G + sqrt(E) >= 1 - 1.0e-9,
+                "low curvature",
+                G,
+                E,
+            )
+            counts["low_guard_controls"] += 1
+
+    print(
+        "Gaussian checks | seed", seed, "|", trials, "unit-ball runs and 4 SFM runs", flush=True
+    )
+    algebra()
+    product_tree()
+    ray_ties()
+    guard_controls()
+    j = 0
+    while j < trials:
+        rng = random.Random(19000 + seed + j)
+        try:
+            drift(rng)
+            fourier_price(rng)
+            raw_pair(rng)
+            for _ in range(8):
+                matrix_path(rng)
+            integrated(bool(j % 2), seed + j)
+        except Exception:
+            print("Reproduce at seed", seed, "iteration", j, flush=True)
+            raise
+        j += 1
+    for i, total in enumerate((-23, -12, 12, 23)):
+        integrated_sfm(total, seed + 100 + i)
+    check(counts["sfm_chart_updates"] == 16, "SFM doubling count")
+    check(counts["sfm_cuts"] > 0 and counts["sfm_acceptances"] > 0, "SFM decisions")
+    check(
+        counts["mixed_runs"] and counts["old_cut_updates"] and counts["noncommuting"],
+        "insufficient exercised paths",
+        counts,
+    )
+    check(
+        counts["missing_square_detected"]
+        and counts["missing_mark_detected"]
+        and counts["independent_outer_detected"]
+        and counts["reversed_bias_detected"]
+        and counts["single_probe_detected"],
+        "mutation control",
+    )
+    check(
+        counts["fixed_reference_comparisons"]
+        == counts["aux_refinements"] + counts["forced_aux_passes"],
+        "pass counts",
+    )
+    check(counts["frozen_searches"] == counts["cuts"], "frozen search count")
+    for key, val in sorted(counts.items()):
+        print("%-36s %d" % (key, val))
+    for key, val in sorted(worst.items()):
+        print("max %-32s %.9g" % (key, val))
+    print("Completed %d unit-ball runs and %d SFM runs" % (j, counts["sfm_runs"]))
+
+
+def scale_budget():
+    # Exact parameter construction, including powers of two and perfect fourth powers.
+    for d in list(range(2, 257)) + [10**j for j in range(3, 42)] + [2**500, 2**2000]:
+        D = d + 2
+        h = 1
+        while h**4 < 65536 + (D**16 - 1).bit_length():
+            h += 1
+        l = h**4
+        U = 1 << l
+        q = math.isqrt(d - 1) + 1
+        H = q * h**5
+        T = (1 << 70) * l * H
+        acc = (1 << 22) * l * H
+        C = 1024 * q * h * h
+        eta = Rat(1, (1 << 22) * l**2)
+        b = (1 << 16) * h**6
+        kap = eta * h * h * H / (b * 128 * h * h)
+        require((1 << 65536) * D**16 <= U <= ((1 << 65537) * D**16) ** 2)
+        require(kap == Rat(H, (1 << 45) * h**14))
+        require(kap * T / 2048 == 16384 * q**2 and 2 * acc < T < U**4)
+        require(kap * (Rat(1, 512) + Rat(40 * C * d, H**2)) <= d)
+        require(40 * 100 < C and Rat(1, 16) + Rat(40, C) + Rat(1, U) < Rat(8, 100))
+        require(Rat(400 * d * 16 * h * h, C) ** 2 <= Rat(625, 100) ** 2 * d)
+        require((5 * l + 1) * (1 + 5 * l * (10000 * l + 1)) * 64 * 8 < b * b)
+        require((2 * 128 * l) ** 2 < U and 2 * 6 * 128 - 18 - 1 > 1000)
+        require(4 * l + 1 < U)
+        require(10 * d * D**10 < U and D**4 * 100 < U and 160 <= D**4)
+        require(8 * (U**2 + 100 * (2 * d + 2 * d * l)) < 100 * U**2)
+        require((3 * U + U**2 // C + 1) < U**2)
+        require(1280 * d * h**2 < U and C < U and 80 * d * C < U**2)
+        STATS["parameter_sets"] += 1
+    require(18 * math.log1p(1 / 17) > 1 and 0.16 + 0.4 + 1 - math.log(2) < 1)
+    require(math.log(80) + 6.25**2 / 2 < 24 and 2 * (1 + 1 / 15) < 2.2)
+    require(Rat(7, 32) ** 2 > Rat(1, 32) and Rat(9, 4) * Rat(1, 16) < Rat(1, 2))
+    require(160000 - 2 * 48300 - 2 * 12000 > 100 and 48300 - 80000 < -30000)
+    require(161000 - 300000 < -1000 and 201 + (1 - 4 * 48000) / 2 < -30000)
+    require(900 - 128**2 / 4 / math.log(2) < -50 and 9 - 49 / math.log(2) < -20)
+
+
+def low_block(x, g, A, weights, y, child, reveal=None, negative=False):
+    """Integer block, weights per later element grouped by part or whole block.
+    y[i]=(number in the query, number in that group)."""
+    r = len(x)
+    m = 32 * r * g
+    tau, sigma, gamma = m // 2 - g, m // 2 - g // 4, r * g // 4
+    p = sum(w * t for w, (t, _) in zip(weights, y))
+    q = sum(w * (s - t) for w, (t, s) in zip(weights, y))
+    odd, even = [p], [0]
+    if reveal is None:
+        odd.append(A * (sigma - x[-1]) + child)
+        even.append(A * (sigma - x[-1]))
+    tail = sum(x)
+    for t in range(1, r + 1 if reveal is None else reveal + 1):
+        z = A * ((r - t + 1) * tau + gamma - tail)
+        if t % 2:
+            odd.append(z + (p if negative else q))
+        else:
+            even.append(z)
+        tail -= x[t - 1]
+    return A * (sum(x) + g // 2) + min(odd) + min(even)
+
+
+def weighted_checks(rng):
+    # A wrong element in X costs at least A with Y held fixed. Changing Y
+    # can reverse the ordering, even with two blocks and only one wrong bit.
+    r, g = 16, 2**21
+    m, K = 32 * r * g, 2048 * r**2
+    goal = [0] * (r - 1) + [m]
+    near = [0] * (r - 1) + [m - 1]
+    empty = [0] * r
+
+    def two_blocks(x, y, bit):
+        child = low_block(y, g, 1, [], [], bit)
+        return low_block(x, g, K, [1], [(sum(y), r * m)], child)
+
+    require(two_blocks(near, goal, 0) == K < g // 2 == two_blocks(goal, empty, 0))
+    for bit in (0, 1):
+        for y in (empty, goal, near, [m // 2] * r, [m] * r):
+            best = low_block(y, g, 1, [], [], bit)
+            require(two_blocks(goal, y, bit) == best)
+            for i in range(r):
+                for amount in (1, m // 2, m):
+                    x = goal[:]
+                    x[i] += amount if i < r - 1 else -amount
+                    cost = two_blocks(x, y, bit)
+                    require(cost >= best + K)
+                    if amount == 1:
+                        require(cost == best + K)
+                    STATS["fixed_suffix_comparisons"] += 1
+
+    for r in (16, 20, 28, 60, 100):
+        K = 2048 * r * r
+        for g in (4, 16, 32, 400, 2**80):
+            m = 32 * r * g
+            s = r * m
+            tau, sigma, gamma = m // 2 - g, m // 2 - g // 4, r * g // 4
+            require(32 * s < (K - 1) * g)
+            require(gamma - 3 * r * g // 16 >= g // 16)
+            require((r // 2 - 1) * 9 * g + 12 * g - 16 * gamma >= g)
+            require((sigma - g // 8) - tau >= g // 8)
+            for h in (1, 2, 3, 5, 11, 60):
+                weights = [K**j for j in reversed(range(h))]
+                A = weights[0]
+                require(sum(weights[1:]) * s * 32 <= g * A)
+                require(A * (s + g // 2) + s * sum(weights[1:]) <= 2 * s * A)
+                require(s * A <= h * s * K ** (h - 1))
+                # Zero pair for small totals, starts 1 and 2 for large totals.
+                require(A * (s // 2 + g // 2) + s * sum(weights[1:]) <= s * A)
+                require(
+                    A * ((2 * r - 1) * tau + 2 * gamma - s // 2 + m + g // 2)
+                    + s * sum(weights[1:])
+                    <= s * A
+                )
+                if h > 1:
+                    require(s * weights[1] * 64 == g * A)
+                STATS["weighted_budgets"] += 1
+                corners = [0, tau, tau + g // 8, sigma - g // 8, sigma, m]
+                for z in corners:
+                    j = rng.randrange(r // 4)
+                    x = [rng.randrange(m + 1) for _ in range(2 * j)] + [
+                        max(0, min(m, z + rng.choice([-1, 1]) * (g // 16)))
+                        for _ in range(r - 2 * j)
+                    ]
+                    for size in (0, s):
+                        later = [(size, s)] * (h - 1)
+                        v = low_block(x, g, A, weights[1:], later, 0, 2 * j + 2)
+                        for child in (0, 1, 2 * s * (weights[1] if h > 1 else 0)):
+                            require(
+                                low_block(x, g, A, weights[1:], later, child) == v,
+                                r,
+                                g,
+                                h,
+                                z,
+                                j,
+                            )
+                            STATS["weighted_corners"] += 1
+    # Freeze arbitrary prefixes, including those that force every preceding gate.
+    for _ in range(80):
+        r, g = 4 * rng.randint(4, 8), 16 * rng.randint(1, 30)
+        m = 32 * r * g
+        s = r * m
+        h = rng.randint(2, 6)
+        K = 2048 * r * r
+        w = [K**j for j in reversed(range(h))]
+        goal = [0] * (r - 1) + [m]
+
+        def value(X, bit, truncate=None):
+            j = h - 1 if truncate is None else truncate[0]
+            z = bit
+            for i in range(j, -1, -1):
+                y = [(sum(t), s) for t in X[i + 1 :]]
+                z = low_block(
+                    X[i],
+                    g,
+                    w[i],
+                    w[i + 1 :],
+                    y,
+                    z,
+                    truncate[1] if truncate is not None and i == j else None,
+                )
+                require(0 <= z <= s * w[i])
+            return z
+
+        for bit in (0, 1):
+            require(value([goal] * h, bit) == bit)
+        require(value([[0] * r] * h, 1) == w[0] * g // 2)
+        for j in range(h):
+            i = rng.randrange(r // 4) * 2
+            z = rng.randrange(m + 1)
+            x = [rng.randrange(m + 1) for _ in range(i)]
+            x.extend(
+                max(0, min(m, z + rng.randint(-g // 16, g // 16))) for _ in range(r - i)
+            )
+            X = (
+                [goal[:] for _ in range(j)]
+                + [x]
+                + [[rng.randrange(m + 1) for _ in range(r)] for _ in range(h - j - 1)]
+            )
+            require(value(X, 0) == value(X, 1) == value(X, 0, (j, i + 2)))
+            STATS["weighted_transcripts"] += 1
+            for _ in range(3):
+                bit = rng.randrange(2)
+                u, v = rng.randrange(h * r), rng.randrange(h * r)
+                for a in (u, v):
+                    p, k = divmod(a, r)
+                    X[p][k] = min(X[p][k], m - 2)
+
+                def shifted(indices):
+                    Y = [a[:] for a in X]
+                    for a in indices:
+                        p, k = divmod(a, r)
+                        Y[p][k] += 1
+                    return value(Y, bit)
+
+                a, b, c, d = (shifted(t) for t in [(), (u,), (v,), (u, v)])
+                require(abs(a - b) <= w[u // r] and abs(a - c) <= w[v // r])
+                require(b + c >= a + d)
+                STATS["weighted_squares"] += 1
+    # If both affine branches increase, a downward marginal at the special
+    # state followed by an upward marginal violates diminishing returns.
+    r, g = 16, 16
+    m = 32 * r * g
+    A = 2048 * r * r
+    vals = [
+        low_block(X, g, A, [1], [(t, 1)], 1 - t, negative=True)
+        for X in ([0] * (r - 1) + [m], [m] * r)
+        for t in (0, 1)
+    ]
+    require(vals[1] - vals[0] < vals[3] - vals[2])
+
+
+def barrier_packing():
+    # Arbitrary price obstruction. Maximal affordable prices at a query
+    # whose last count is sigma+delta and all other counts are sigma-delta.
+    for r in (4, 6, 8, 16, 28, 60):
+        for m in list(range(2, 24)) + [60, 100, 512, 10000]:
+            for sig in sorted({0, 1, m // 4, m // 2}):
+                for t in sorted(
+                    {1, max(1, m // (4 * r - 6)), m // (4 * r - 6) + 1, m // 2}
+                ):
+                    if not 1 <= t <= m // 2:
+                        continue
+                    c = max(0, sig - t)
+                    for k in sorted({2, 3, r // 2}):
+                        for i, j in itertools.product(
+                            range(1, k + 1, 2), range(2, k + 1, 2)
+                        ):
+                            l, u = r + 1 - i, r + 1 - j
+                            p1, p2 = sig + (l - 1) * c, sig + (u - 1) * c
+                            val = p1 + p2 - min(l, u) * m
+                            if val >= 2 * sig - m:
+                                require(
+                                    sig > t and (l + u - 2) * 2 * t <= abs(l - u) * m
+                                )
+                                require((k - 1) * m >= 4 * (r - k) * t)
+                                if k == 2:
+                                    require(m >= (4 * r - 6) * t)
+                            STATS["arbitrary_price_pairs"] += 1
+    for r in (16, 20, 32, 60, 160, 1024):
+        g = 16
+        for m in (2 * g, r * g, 3 * (r - 1) * g, 3 * r * g, 32 * r * g):
+            j = (2 * r - 1) * (m // 2 - g) + r * g // 2 - (r - 1) * m + g // 2
+            require(2 * j == m - 3 * (r - 1) * g)
+            require((j > 0) == (m > 3 * (r - 1) * g))
+    # Check the packing inequalities using the exact least integer L >= log_2(n+2).
+    for a in (1, 2, 5, 30):
+        C = 100000 * (a + 10)
+        for t in (80, 100, 200, 500, 1000):
+            n = 2**t - 2
+            L = (n + 1).bit_length()
+            cap = n // (256 * C * 16**3 * L)
+
+            def size(r):
+                return 128 * C * L * r**3
+
+            require(size(16) * cap <= n)
+            for B in (t, t + 1, 2 * t, t * t, math.isqrt(n), cap, n // L, n, 10 * n):
+                if B < (n - 1).bit_length():
+                    continue
+                b = min(Rat(B), Rat(n, L))
+                arg = 2 + n / (b * L)
+                logscale = ((arg.numerator - 1) // arg.denominator).bit_length()
+                require(2 ** (logscale - 1) < arg <= 2**logscale)
+                h = max(1, min(cap, b // (1024 * logscale)))
+                lo, hi = 4, 5
+                while size(4 * hi) * h <= n:
+                    lo, hi = hi, 2 * hi
+                while hi > lo + 1:
+                    k = (lo + hi) // 2
+                    if size(4 * k) * h <= n:
+                        lo = k
+                    else:
+                        hi = k
+                r = 4 * lo
+                K = 2048 * r * r
+                s = size(r)
+                m = s // r
+                require(h * s <= n < h * size(r + 4))
+                require(h * s * 125 > n * 64 and h * s <= n)
+                require((s - 1).bit_length() + (K - 1).bit_length() * (h - 1) <= B)
+                if h >= 2:
+                    require(2 * t <= b and (K - 1).bit_length() <= 40 * logscale)
+                for sz in (0, 1, s // 2, s // 2 + 1, s - 1, s):
+                    xs = (
+                        [min(m, max(0, sz - j * m)) for j in range(r)]
+                        if r <= 128
+                        else []
+                    )
+                    if xs:
+                        require(sum(xs) == sz and max(xs) <= m)
+                        require(0 <= low_block(xs, 4 * C * r * L, 1, [], [], 1) <= s)
+                require((4 * C * r * L) ** 2 > 512 * (s // r) * (a + 6) * L)
+                STATS["packing_cases"] += 1
+
+
+def exact_prefix_tests(rng):
+    """Exact on a grid, including all tied orderings and extreme penalty slopes."""
+    d, D, Q = 3, 5, 5**12
+    unit = 10 * D**2 * Q
+    orders = tuple(itertools.permutations(range(d)))
+    grid = tuple(itertools.product((-3, 0, 1, 2, 3), repeat=3))
+    for vals in itertools.product((-1, 0, 1), repeat=7):
+        f = (0,) + vals
+        if not is_sub(f):
+            continue
+        # Enumerate every feasible pair of pins on the initial family.
+        for pin in bits(union(patterns(d))):
+            extension_test(f, rng, range(1 << d), pin)
+        M = max(1, max(map(abs, f)))
+        aug = []
+        for x in range(1 << d):
+            if count(x) <= 2 * M:
+                aug.append(x | union(1 << i for i in range(d) if f[x | 1 << i] <= f[x]))
+        require(min(f[x] for x in aug) == min(f))
+        R = max(1, scale(f, list(range(8)), 3))
+        table = tuple(v * Q // R + count(x) * (d - count(x)) for x, v in enumerate(f))
+        require(is_sub(table))
+        slopes = {}
+        for order in orders:
+            weight = [0] * d
+            s = 0
+            for i in order:
+                t = s | 1 << i
+                weight[i] = table[t] - table[s]
+                s = t
+            require(sum(weight) == table[-1])
+            for x in range(8):
+                require(sum(weight[i] for i in range(d) if x >> i & 1) <= table[x])
+            slopes[order] = tuple(weight)
+
+        def eval_at(x, den):
+            order = tuple(sorted(range(d), key=lambda i: -x[i]))
+            return dot(slopes[order], x) + 4 * D * Q * sum(
+                max(0, -t, t - den) for t in x
+            )
+
+        # Work in units 1/(2*unit), so x has integer grid coordinates.
+        values = {x: eval_at(x, 2) for x in grid}
+        for j, x in enumerate(grid):
+            y = grid[(41 * j + 37) % len(grid)]
+            clip = tuple(max(0, min(t, 2)) for t in x)
+            require(
+                values[x] - values[clip]
+                >= 2 * D * Q * sum(abs(a - b) for a, b in zip(x, clip))
+            )
+            require(values[x] >= 2 * min(table))
+            require(
+                (values[x] - values[y]) ** 2
+                <= unit**2 * sum((a - b) ** 2 for a, b in zip(x, y))
+            )
+            require(
+                eval_at(tuple(a + b for a, b in zip(x, y)), 4) <= values[x] + values[y]
+            )
+            for order in orders:
+                if any(x[a] < x[b] for a, b in zip(order, order[1:])):
+                    continue
+                u = slopes[order]
+                require(dot(u, x) == max(dot(v, x) for v in slopes.values()))
+                choices = [
+                    (-1,)
+                    if t < 0
+                    else (-1, 0)
+                    if t == 0
+                    else (0,)
+                    if t < 2
+                    else (0, 1)
+                    if t == 2
+                    else (1,)
+                    for t in x
+                ]
+                for penalty in itertools.product(*choices):
+                    w = tuple(a + 4 * D * Q * b for a, b in zip(u, penalty))
+                    require(dot(w, w) <= unit**2)
+                    # A global support inequality with off-cube coordinates.
+                    require(
+                        values[y]
+                        >= values[x] + dot(w, tuple(b - a for a, b in zip(x, y)))
+                    )
+                    STATS["exact_subgradients"] += 1
+        require(min(values.values()) == 2 * min(table))
+    # Bit-length adversaries. The final unit gap lies below the first normalized
+    # rounding unit by thousands of binary places, and signs matter for floors.
+    for k in (53, 64, 127, 521, 2048, 8192):
+        m = (1 << k) - 1
+        vals = (m, -(m // 7), 1, -1)
+        f = tuple(
+            -m + sum(w for j, w in enumerate(vals) if x >> j & 1) for x in range(16)
+        )
+        R = 4 * m
+        for x, v in enumerate(f):
+            z = (v - f[0]) * 6**12
+            q0, rem = divmod(z, R)
+            require(q0 * R <= z < (q0 + 1) * R and 0 <= rem < R)
+            require(Rat(z, R).__floor__() == q0)
+            require((z < 0 and rem == 0) or (z >= 0) or (-((-z) // R) - q0 == 1))
+            require(abs(z).bit_length() <= k + 34)
+        require((f[4] - f[0]) * 6**12 // R == 0)
+        require(min(f) + 1 in f)
+        steps = simulate_phases(f, rng)
+        require(steps >= 2)
+        extension_test(f, rng, range(16), 1 << (4 * 6 + 5))
+        # Near-tied dyadic probes with unequal denominators and a negative tail.
+        den = 1 << k
+        p = [Rat(1, 2), Rat(den + 1, 2 * den), Rat(den - 1, 2 * den), Rat(-1, den)]
+        require(sorted(range(4), key=lambda i: -p[i]) == [1, 0, 2, 3])
+        require(
+            sum((a.numerator * (2 * den // a.denominator)) for a in p) == 3 * den - 2
+        )
+        STATS["large_bit_tables"] += 1
+    # Scale boundary equality, and concrete mutations that lose an optimum.
+    for d in (2, 3, 4, 5, 7, 12):
+        D = d + 2
+        for j in range(1, 13):
+            for v in (D**j - 1, D**j, D**j + 1):
+                power = 1
+                for k in range(D * D + 1):
+                    if power >= v:
+                        break
+                    power *= D
+                require(k == j + int(v > D**j))
+                require(2 * d * v < (8 * D) ** (3 + k))
+        for t in (1, 19, 2**800):
+            R = 16 * D**4 * t
+            require(16 * D**4 * t <= R < 16 * D**4 * (t + 1))
+    # For f=-|S| a unit ball cannot contain the optimal all-ones vertex.
+    require(3 > math.sqrt(3))
+    # A negative noninteger quotient truncated toward zero violates the floor contract.
+    require(int(Rat(-1, 3)) == 0 and -1 // 3 == -1)
+    # Positive and negative slacks at clip endpoints are not interchangeable.
+    for kink, bad_slope in [(0, 1), (1, -1)]:
+        # On the interval the penalty vanishes. A bad slope predicts a strictly positive value.
+        y = Rat(1, 2)
+        require(max(0, -y, y - 1) < bad_slope * (y - kink))
+    t = 1 << 80
+    require(float(t) == float(t + 1) and t < t + 1)
+
+
+def bit_schedule_checks(rng):
+    """Use log-base-nu exponents. Values with strict slack absorb constants."""
+    delta = -22000
+    zeta = delta - 401 - 4 - 100 - 1
+    require(zeta == -22506)
+    pen = 4 + 100 + 1 - zeta
+    require(pen == 22611 and pen + 50 + 1 < 22700)
+    alpha = 4 - 22700 - 45000
+    require(alpha == -67696)
+    budget = [4 + 22700 - 45000, 4 - 30000, -30000, 4 - 100000 - alpha + 1]
+    require(max(budget) < delta - 1)
+    require(-310000 + 1 < -300000 and 10 + 2 - 610000 // 2 < -300000)
+    require(-300000 + 6 < -210000 and -210000 + 5 < -200030)
+    require(5 - 110000 < -100010 and 4 + 2 - 100010 + 1 < -100000)
+    require(-30000 + 4 + 50 + 1 < zeta and -30000 + 4 + 100 + 1 < delta)
+    require(-40000 < -30000 - 2 and -30000 + 4 + 1 < -2510)
+    require(pen + 1 - 100000 < -30000 and -22000 // 2 < -10000)
+    require(3 * 300000 + 1 < 910000)
+    require(-300000 + 48300 + 10 < -30000)
+    require(2 + 13 - 45 + 2 < -10 and 1 + 9 - 45 + 2 < -10)
+    require(-400 + 4 + 1 < -350 and -1024 / math.log(2) < -350)
+    for n in (0, 1):
+        for f in itertools.product(range(-2, 3), repeat=1 << n):
+            opt = {x for x, v in enumerate(f) if v == min(f)}
+            allpats = patterns(n)
+            keep = union(allpats[x] for x in opt)
+            require({x for x, t in enumerate(allpats) if not t & ~keep} == opt)
+            STATS["tiny_tables"] += 1
+    # Exact Euclidean projection and approximate projected subgradient lemma
+    # in 1D. Alternate extremal direction errors, including active constraints.
+    for trial in range(100):
+        box = Rat(rng.randint(1, 4))
+        opt = Rat(rng.randint(-16, 16), 4)
+        project = lambda x: max(-box, min(box, x))
+        x = project(Rat(rng.randint(-10, 10), 2))
+        objective = lambda x: abs(x - opt)
+        D = 2 * box
+        M = 2
+        e = Rat(1, 512)
+        zeta0 = Rat(1, 4096)
+        step = D / (M * 10)
+        tot = 0
+        for i in range(100):
+            tot += x
+            g = (x > opt) - (x < opt) + (-1) ** i * e
+            p = project(x - step * g)
+            y = project(p + (-1) ** (trial + i) * zeta0)
+            require(abs(y - p) <= zeta0 and abs(y) <= box)
+            x = y
+        gap = objective(tot / 100) - objective(project(opt))
+        upper = D * M / 10 + D * e + (2 * D * zeta0 + zeta0 * zeta0) / (2 * step)
+        require(0 <= gap <= upper)
+        STATS["rational_projected_runs"] += 1
+    # A convex tightened hinge on [-1,1], minimized at its switching point.
+    for target in [Rat(i, 10) for i in range(-9, 11)]:
+        s0 = target + 1
+        for eps in (Rat(1), Rat(1, 100), Rat(1, 1 << 100)):
+            z = min(s0 / 4, eps * s0 / 40)
+            mult = 12 / z
+            feasible = target - 2 * z
+            loss = lambda x: -x + mult * max(0, x - feasible)
+            tests = (-1, feasible, 1, feasible + eps / (4 * (mult - 1)))
+            for x in tests:
+                if loss(x) <= loss(feasible) + eps / 4:
+                    require(x <= target - 7 * z / 4 and target - x < eps)
+                    STATS["penalty_hinge"] += 1
+    # A projection to a spectral interval and Frobenius ball can have flat
+    # bisection intervals. Verify the squared-distance comparison on all pairs.
+    for eig in ((-1, -1), (-4, 8), (2, 3), (9, 12), (0, 16)):
+        for i, j in itertools.combinations_with_replacement(range(17), 2):
+
+            def clipped(a):
+                return tuple(min(2, max(Rat(1, 16), Rat(a * u, 16))) for u in eig)
+
+            u, v = clipped(i), clipped(j)
+            require(dot(sub(v, u), sub(v, u)) <= dot(v, v) - dot(u, u))
+            STATS["flat_spectrum"] += 1
+
+
+def rounded_phases(f):
+    """Compose the actual quotient, floor, off-cube probes, decoding and ring
+    update. Exhaustive search supplies a deliberately imperfect continuous point."""
+    n = len(f).bit_length() - 1
+    D = n + 2
+    Q = D**12
+    pats = patterns(n)
+    M = max(1, max(map(abs, f)))
+    cap = 0
+    while D**cap < 2 * M and cap < D * D:
+        cap += 1
+    cap = min(D**2, 3 + cap)
+    parent = set(range(1 << n))
+    opt = {x for x in parent if f[x] == min(f)}
+    for phase in range(cap + 1):
+        R = scale(f, parent, n)
+        if not R:
+            require(parent == opt)
+            STATS["composed_tables"] += 1
+            return
+        require(phase < cap)
+        answers = []
+        for pin in bits(union(pats[t] for t in parent)):
+            ring = {t for t in parent if pats[t] & pin}
+            lo = meet(ring)
+            free = union(ring) ^ lo
+            groups = []
+            # An element forces precisely its principal ideal.
+            while free:
+                i = free & -free
+                closure = meet(t for t in ring if t & i)
+                group = closure & ~union(t for t in ring if not t & i)
+                require(group & i and not group & ~free)
+                free ^= group
+                groups.append((group, closure))
+            if not groups:
+                answers.append(lo)
+                continue
+            h = []
+            mapped = []
+            for S in range(1 << n):
+                full = lo | union(z for j, (_, z) in enumerate(groups) if S >> j & 1)
+                require(full in ring)
+                mapped.append(full)
+                cost = sum(
+                    bool(u & full) and not S >> j & 1 for j, (u, _) in enumerate(groups)
+                )
+                h.append(
+                    (f[full] - f[lo]) * Q // R + cost * Q + count(S) * (n - count(S))
+                )
+            require(is_sub(h))
+            # Adversarial allowed point, with clipping at each endpoint.
+            # Numerators of gaps for a vertex can be as large as 10*D**4.
+            index = max(
+                (j for j, z in enumerate(h) if z - min(h) <= 9 * D**4),
+                key=lambda j: (f[mapped[j]], h[j]),
+            )
+            den = D**16
+            point = [den + 1 if index >> i & 1 else -1 for i in range(n)]
+
+            def evalp(point):
+                order = sorted(range(n), key=lambda i: -point[i])
+                chain = [0]
+                val = 0
+                for i in order:
+                    u = chain[-1]
+                    chain.append(u | 1 << i)
+                    val += (h[chain[-1]] - h[u]) * point[i]
+                val += 4 * D * Q * sum(max(0, -x, x - den) for x in point)
+                return val, chain
+
+            raw, _ = evalp(point)
+            cut, chain = evalp([min(den, max(0, x)) for x in point])
+            require(0 <= cut - min(h) * den <= raw - min(h) * den <= den * 10 * D**4)
+            # Never use an unqueried subset for the answer. Among tied
+            # minimum h prefixes, take the worst actual integer reply.
+            best = min(h[j] for j in chain)
+            result = max((mapped[j] for j in chain if h[j] == best), key=f.__getitem__)
+            diff = f[result] - min(f[x] for x in ring)
+            require(0 <= 16 * D**4 * diff <= R)
+            STATS["composed_pins"] += 1
+            STATS["inexact_decodings"] += int(diff > 0)
+            answers.append(result)
+        v = min(f[x] for x in answers)
+        masks = union(pats[x] for x in answers if 16 * D**4 * (f[x] - v) <= R)
+        child = {i for i in range(1 << n) if not pats[i] & ~masks}
+        require(opt <= child < parent and 8 * D * scale(f, child, n) <= R)
+        parent = child
+    raise AssertionError("composed cap")
+
+
+def combined_cases(rng):
+    for vals in itertools.product((-1, 0, 1), repeat=7):
+        f = (0,) + vals
+        if is_sub(f):
+            rounded_phases(f)
+    for _ in range(48):
+        rounded_phases(randomized_table(rng.randint(2, 5), rng))
+    for k in (60, 200, 2048, 8192):
+        w = [2**k, 2 ** (k // 2), 1, -1]
+        f = tuple(
+            sum(a for j, a in enumerate(w) if t >> j & 1) - (1 << k) for t in range(16)
+        )
+        rounded_phases(f)
+    require(STATS["composed_tables"] == 220 and STATS["inexact_decodings"] > 0)
+
+
+def interior_counts():
+    """Interior balanced vectors, synthetic continuation values and direct costs."""
+    for r, g in itertools.product((16, 20, 32), (16, 64)):
+        m, A = 32 * r * g, 2048 * r**2
+        size, gap = r * m, g // 16
+        tau, sigma, gamma = m // 2 - g, m // 2 - g // 4, r * g // 4
+        for i in (1, 2, r // 2 - 1, r // 2):
+            for z in (m // 2, tau, tau + 2 * gap, tau + 4 * gap,
+                      sigma - 2 * gap, sigma, sigma + gap):
+                for mode in range(6):
+                    x = [0 if k % 2 else m for k in range(i - 1)]
+                    for k in range(i, r + 1):
+                        dev = (0, gap, -gap, (-1)**k * gap,
+                               gap if k == r else -gap, -gap if k == r else gap)
+                        x.append(z + dev[mode])
+                    require(all(0 < t < m and abs(t - z) <= gap for t in x[i - 1:]))
+                    # Direct joint minimization by suffix lengths, independent
+                    # of the separated recurrence and its running tail.
+                    def base(length):
+                        if length == -1:
+                            return sigma - x[-1]
+                        return length * tau + gamma - sum(x[-length:]) if length else 0
+
+                    pairs = [(l, u, sum(x) + g // 2 + base(l) + base(u))
+                             for l in (0, -1, *range(2, r + 1, 2))
+                             for u in (0, -1, *range(1, r + 1, 2))]
+                    for y, child in itertools.product((0, size // 2, size), (0, 1, size)):
+                        def continuation(l):
+                            return y if l == 0 else child if l == -1 else size - y
+
+                        terms = [A * t + continuation(l) for l, u, t in pairs]
+                        answer = low_block(x, g, A, [1], [(y, size)], child, i + 1)
+                        require(answer == min(terms), "interior disagreement")
+                        tied = [(l, u) for (l, u, t), cost in zip(pairs, terms)
+                                if cost == answer]
+                        require(all(l != -1 and u != -1 and
+                                    (not l or r - l <= i) and (not u or r - u <= i)
+                                    for l, u in tied))
+                        STATS["interior_ties"] += int(len(tied) > 1)
+                        STATS["interior_vectors_with_costs"] += 1
+                    for bit in (0, 1):
+                        exact = min(t + (bit if l == -1 else 0) for l, u, t in pairs)
+                        require(exact == low_block(x, g, 1, [], [], bit, i + 1))
+                        STATS["interior_terminal"] += 1
+    require(STATS["interior_ties"] > 0)
+
+
+def finite_row_checks():
+    # Approximate log(2) from below. Bound the omitted positive series by
+    # its geometric majorant. Check the two clips even within one tail bound.
+    for k in (8, 23, 53):
+        t = Rat(1, 3)
+        lo = 2 * sum(t**(2 * i + 1) / (2 * i + 1) for i in range(k))
+        tail = 2 * t**(2 * k + 1) / ((2 * k + 1) * (1 - t * t))
+        require(lo < 2 * sum(t**(2 * i + 1) / (2 * i + 1)
+                             for i in range(k + 8)) < lo + tail)
+        cutoff = 48000 * k * lo
+        diff = 48000 * k * tail
+        for sign in (-1, 1):
+            point = sign * (cutoff + diff / 2)
+            require(abs(point - min(cutoff, max(-cutoff, point))) <= diff)
+        den = 1 << (4 * k)
+        raw = [Rat((-1)**j * (j * j + 1), 3 * j + 7) for j in range(128)]
+        rows = [math.floor(v * den) for v in raw]
+        require(0 <= sum(raw) - Rat(sum(rows), den) < Rat(len(raw), den))
+        require(abs(sum(rows)).bit_length() <=
+                max(abs(i).bit_length() for i in rows) + 7)
+        STATS["dyadic_row_sums"] += 1
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--seconds", type=float, default=60)
-    parser.add_argument("--seed", type=int, default=144792)
-    args = parser.parse_args()
-    require(math.isfinite(args.seconds) and 0 < args.seconds <= 3600)
-    start = time.monotonic()
-    rng = random.Random(args.seed)
-    print("seed", args.seed, "budget", args.seconds, flush=True)
-    discrete_core(rng)
-    lower_core()
-    rounding_core()
-    posterior_tests()
-    adaptive_partitions(rng)
-    exact_layer_checks(rng)
-    transcripts(rng)
+    finite_row_checks()
+    interior_counts()
+    rng = random.Random(172)
+    combined_cases(random.Random(180))
+    bit_schedule_checks(random.Random(179))
+    barrier_packing()
+    weighted_checks(random.Random(173))
+    scale_budget()
     exact_polynomial()
-    temperatures_and_prox(rng)
-    conditional_means(rng)
-    elementary_checks()
-    solver_margins(rng)
-    adaptive_search(start + max(0, args.seconds - 0.35), rng)
-    print(" ".join("%s=%d" % (k, v) for k, v in sorted(STATS.items())))
-    print("PASS finite falsification only, elapsed %.3fs" % (time.monotonic() - start))
+    rounding_core()
+    sfm_gaussian_scores(random.Random(175))
+    continuous_margins(random.Random(176))
+    discrete_core(rng)
+    exact_prefix_tests(random.Random(174))
+    lower_core()
+    for _ in range(200):
+        f = randomized_table(rng.randint(2, 6), rng)
+        require(is_sub(f))
+        simulate_phases(f, rng)
+        extension_test(f, rng)
+    adaptive_partitions(random.Random(177))
+    brute_weighted(random.Random(178))
+    for key, val in sorted(STATS.items()):
+        print("%-36s %d" % (key, val))
+    square_root_checks(16, 913)
+    print("PASS")
 
 
 if __name__ == "__main__":
