@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "Please cite the paper when using these results or the accompanying verification script."
+title: "Exact Parallel Submodular Function Minimization"
+version: "1.0.0"
+date-released: 2026-12-21
+authors:
+  - given-names: Qian
+    family-names: Peng
+    email: qianpeng@student.unimelb.edu.au
+    orcid: "https://orcid.org/0009-0009-2486-2485"
+  - given-names: Peiwei
+    family-names: Wu
+    orcid: "https://orcid.org/0009-0008-3096-1669"
+contact:
+  - given-names: Qian
+    family-names: Peng
+    email: qianpeng@student.unimelb.edu.au
+keywords:
+  - submodular function minimization
+  - parallel algorithms
+  - adaptive query complexity
+  - value oracles
+  - ring families
+preferred-citation:
+  type: unpublished
+  title: "Exact Parallel Submodular Function Minimization"
+  authors:
+    - given-names: Qian
+      family-names: Peng
+      email: qianpeng@student.unimelb.edu.au
+      orcid: "https://orcid.org/0009-0009-2486-2485"
+    - given-names: Peiwei
+      family-names: Wu
+      orcid: "https://orcid.org/0009-0008-3096-1669"
+  year: 2026

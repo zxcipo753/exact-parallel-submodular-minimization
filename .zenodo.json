@@ -1,0 +1,31 @@
+{
+  "title": "Exact Parallel Submodular Function Minimization",
+  "upload_type": "publication",
+  "publication_type": "preprint",
+  "publisher": "Zenodo",
+  "version": "1.0.0",
+  "publication_date": "2026-12-21",
+  "creators": [
+    {
+      "name": "Peng, Qian",
+      "orcid": "0009-0009-2486-2485",
+      "affiliations": []
+    },
+    {
+      "name": "Wu, Peiwei",
+      "orcid": "0009-0008-3096-1669",
+      "affiliations": []
+    }
+  ],
+  "description": "We study the adaptive rounds required to minimize an integer submodular function on n elements with values in [−M, M] using exact subset evaluations. Two randomized algorithms recover the minimum value, a minimizing set and a representation of all minimizers by implications and fixed coordinates with probability at least 0.99. Both have polynomial batch size independent of M. Up to powers of log(n+2), the first uses O_η(n^(1/2+η) log(2M)) rounds for each fixed η > 0 with finite nonuniform advice and unrestricted local computation. The second uses O(n^(2/3) log(2M)) rounds and uniform bit time polynomial in n and log(2M). Simultaneous approximate minimization with pairs of membership constraints generates a ring of smaller oscillation while preserving every minimizer. This reduction keeps the required relative accuracy fixed across scales.\n\nFor fixed a ≥ 1, width at most n^a, sufficiently large n and B = log₂ M ≥ log₂(16(n+1)²), distinguishing minimum zero from minimum one with success probability at least 2/3 requires Ω_a(n^(1/3) min{B,n}^(2/3) / log n) rounds. A sequence of hidden partitions makes balanced queries independent of all subsequent blocks. The lower bound reaches Ω_a(n / log n) already at M = 2^(Θ_a(n)).",
+  "language": "eng",
+  "keywords": [
+    "submodular function minimization",
+    "parallel algorithms",
+    "adaptive query complexity",
+    "value oracles",
+    "ring families",
+    "Gaussian smoothing",
+    "oracle lower bounds"
+  ]
+}
