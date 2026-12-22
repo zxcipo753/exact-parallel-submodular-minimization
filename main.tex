@@ -165,10 +165,13 @@ In particular no uniform power saving over linear depth holds for every
 range. At polynomial range the gap between exponents $1/3$ and $1/2$ remains.
 
 \subsection{Comparison with earlier bounds}
-Chakrabarty, Graur, Jiang and Sidford (CGJS) \cite[Theorems 1.3 and 1.4]{CGJS23}
-give algorithms for normalized integer inputs using
-$\OO(n^{1/3}M^{2/3})$ rounds with $\OO(n^2M^2)$ queries, or two rounds
-with $O(n^{M+1})$ queries. Here tildes suppress logarithmic factors.
+In their NeurIPS 2023 paper, Chakrabarty, Graur, Jiang and Sidford (CGJS)
+\cite[Theorems 1.3 and 1.4]{CGJS23} give two algorithms for integer inputs
+with $f(\varnothing)=0$ and $|f(S)|\le M$. One uses
+$\OO(n^{1/3}M^{2/3})$ rounds and $\OO(n^2M^2)$ queries. The other uses
+two rounds and $O(n^{M+1})$ queries. Tildes suppress logarithmic factors.
+For our inputs, one query gives $f(\varnothing)$. Subtracting this value
+preserves the minimizers and gives the normalized bound $2M$.
 Their first question in \cite[\S4]{CGJS23} asks for sublinear dependence
 on $n$ with polylogarithmic dependence on $M$. For sparse minimizers the
 parallel result of Graur, Jiang and Sidford \cite[Theorem 1.1]{GJS} has
@@ -206,8 +209,11 @@ of general convex functions on a cube and on $\poly(M)$ rounds with
 $\poly(n)$ queries, are outside our conclusions.
 
 \par\medskip\noindent\textbf{How many bits force nearly linear depth?}\enspace
-Balkanski and Singer \cite{BS20} proved a logarithmic lower bound up to a
-$\log\log n$ factor. Chakrabarty, Chen and Khanna \cite[Theorem 1]{CCK}
+At STOC~2020, Balkanski and Singer \cite{BS20} proved that submodular
+minimization requires $\Omega(\log n/\log\log n)$ rounds with polynomially
+many queries. Their STOC~2018 paper treats submodular maximization under
+a cardinality constraint.
+Chakrabarty, Chen and Khanna \cite[\S1, Theorem 1]{CCK}
 obtained $\Omega_a((n/\log n)^{1/3})$ rounds even for the minimum value
 at signed range $[-n,n]$. CGJS \cite[Theorem 1.2]{CGJS22} obtained
 $\Omega_a(n/\log n)$ rounds for unrestricted range. Their recursion already
@@ -247,7 +253,7 @@ query has exactly the same reply for both terminal bits, even though the
 bits give different optima. Section~\ref{sec:limits} shows why allowing
 arbitrary prices in the two chains still leaves a cubic cost in the number
 of parts under the same balance requirement. Section~\ref{sec:checks}
-describes the scope of the finite tests.
+describes the finite tests and the scope of the Lean proofs.
 
 
 \section{Changing scale without losing minimizers}\label{sec:ring}
@@ -815,10 +821,11 @@ marginal at $X$ by maximality and thus at $S$ by diminishing returns.
 Hence $A(S)=X$. The query count $n^{O(M+1)}$ is polynomial for fixed $M$,
 with a degree depending on $M$.
 
-\section{Scope of the finite checks}\label{sec:checks}
+\section{Scope of the verification}\label{sec:checks}
 The companion \texttt{verify.py} tests individual identities and small
-instances. Both theorems have analytic proofs. We describe which data are
-enumerated, which are synthetic and where a reference solution is supplied.
+instances. It does not run the full sampling or optimization loops of
+Appendix~A. The probability bounds for adaptive histories rely on the proofs
+in Sections~\ref{sec:ring}--\ref{sec:limits} and Appendix~A.
 
 \intro{Restrictions and decoding}
 There are 168 submodular tables among the $3^7$ tables on three elements
@@ -872,11 +879,28 @@ interior counts give 9,072 comparisons with direct joint minima, including
 36 ties, and 2,016 terminal comparisons. Some continuation costs here are
 synthetic boundary data. These tests concern exact agreement under balance.
 
-The script does not execute the full sampling or optimization loops
-in the appendix. The probability estimates for adaptive histories, the
-all-input conclusions and the bit complexity rely on the proofs below
-and in Sections~\ref{sec:ring}--\ref{sec:limits}.
+\intro{Formal verification}
+Lean~4 proves both range bounds of Theorem~\ref{thm:lower} for
+distinguishing minimum zero from minimum one on nonnegative integer
+submodular inputs by randomized algorithms of width at most $n^a$, with
+unrestricted local computation and success probability at least $2/3$ on
+each promised input. The formalization allows arbitrary probability spaces
+with measurable success events, proves the weighted construction, exact
+adaptive simulation, concentration and packing estimates, and covers
+normalized signed inputs after a public shift and minimizer search up to one
+extra evaluation round. For Theorem~\ref{thm:upper}, Lean verifies selected
+ring reduction, rounding and analytic lemmas, including prefix decoding from
+a given sufficiently accurate point, while the uniform algorithm, its
+success guarantee and its worst-case complexity bounds are proved
+analytically.
 
+The archive contains 358 public proofs. The kernel checks with
+\texttt{lake --wfail}, \texttt{leanchecker}, \texttt{leanchecker-paranoid} and
+\texttt{nanoda\_bin} all passed (4/4). In the full export,
+\texttt{nanoda\_bin} checked 49,900 declarations. The standard axioms
+\texttt{[propext, Classical.choice, Quot.sound]} suffice. The source audit
+found 0 uses of \texttt{sorry}, 0 custom axioms and 0 uses of
+\texttt{native\_decide}.
 
 \par\bigskip
 \appendix

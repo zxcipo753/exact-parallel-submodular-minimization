@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "Please cite the paper when using these results or the accompanying verification script."
 title: "Exact Parallel Submodular Function Minimization"
-version: "2.0.0"
+version: "2.1.0"
 doi: "10.5281/zenodo.25476887"
 repository-code: "https://github.com/zxcipo753/exact-parallel-submodular-minimization"
 date-released: "2026-12-22"
@@ -37,7 +37,7 @@ preferred-citation:
       orcid: "https://orcid.org/0009-0008-3096-1669"
   year: 2026
   date-published: "2026-12-22"
-  version: "2.0.0"
+  version: "2.1.0"
   doi: "10.5281/zenodo.25476887"
   publisher:
     name: Zenodo

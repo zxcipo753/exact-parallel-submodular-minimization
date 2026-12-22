@@ -1,6 +1,6 @@
 # Exact Parallel Submodular Function Minimization
 
-**Qian Peng and Peiwei Wu** · December 22, 2026 · Release 2.0.0  
+**Qian Peng and Peiwei Wu** · December 22, 2026\
 Correspondence to [Qian Peng](mailto:qianpeng@student.unimelb.edu.au)  
 [Concept DOI 10.5281/zenodo.25476887](https://doi.org/10.5281/zenodo.25476887) · [Paper](main.pdf) · [Source](main.tex) · [Finite checks](verify.py) · [Citation](CITATION.cff)
 
@@ -33,7 +33,7 @@ rounds for sufficiently large $n$. For $C'_a L_2\le M\le n$ a single block gives
 - Section 2 uses pairs of membership constraints to keep every minimizer while reducing the range. Rounding on the parent scale lets all stages use the same accuracy. It also gives an additive variant for bounded real values under exact comparisons.
 - Appendix A proves the continuous step for a globally penalized Lovász extension using only values. It develops the Gaussian construction of Peng and Wu, [Sublinear-Round High-Accuracy Parallel Convex Optimization via Shrinking Gaussian Frames](https://doi.org/10.5281/zenodo.25423143), including the estimates and finite arithmetic needed here. The proof is self-contained.
 - Sections 3 and 4 give the lower bound and a limitation of the two chains of suffixes used to hide later blocks. Controlling each marginal by the scale of its own block reduces the number of bits needed per block.
-- Section 5 explains the checks and their limits. The two theorem proofs are analytic.
+- Section 5 explains which claims the finite tests illustrate and which results Lean proves.
 
 ## Reproducing the checks
 
@@ -54,4 +54,8 @@ The verifier exercises parts of the construction at small scales. The full sampl
 
 ## Lean 4 companion archive
 
-The accompanying archive `ExactParallelSFMLean_4K.tar.gz` (12 `.lean` files, 8,102 lines, Lean `4.35.0`, pinned Mathlib `56a005855ea17e0b0958f73ec801ae140b0a1679`, 0 `sorry`, 0 custom axioms, 0 `native_decide`) formally verifies: (1) the decision lower bound of the adaptive parallel subset-oracle model end-to-end (finite coin spaces, both the `F_n^h` form and the `B = log₂ M` bit-budget form, built from first principles via the block construction, exact finite hypergeometric tail, bit-independent simulator coupling, and normalized shifted hard instance); (2) the core scale-reduction, rounded submodular oracle (including the 3-element bare-floor counterexample), Edmonds greedy/Lovász extension, and penalized prefix-decoding lemmas shared across editions; and (3) modular analytic, Gaussian fourth-moment, proximal, Bernstein clipping, and matrix-algebraic lemmas (without formalizing an executable bit-level RAM machine or continuous stochastic filtrations for the upper-bound algorithms). All 91/91 audited declarations (including 14 native `rfl` specification gates in `SpecGate.lean`) depend strictly on `[propext, Classical.choice, Quot.sound]` and pass four independent kernels: `lake --wfail build` (0 warnings), `leanchecker`, `leanchecker-paranoid`, and Rust `nanoda_bin` (`Checked 49458 declarations with no errors`).
+Lean 4 proves both range bounds of Theorem 2 for distinguishing minimum zero from minimum one on nonnegative integer submodular inputs by randomized algorithms of width at most $n^a$, with unrestricted local computation and success probability at least $2/3$ on each promised input. The formalization allows arbitrary probability spaces with measurable success events, proves the weighted construction, exact adaptive simulation, concentration and packing estimates, and covers normalized signed inputs after a public shift and minimizer search up to one extra evaluation round. For Theorem 1, Lean verifies selected ring reduction, rounding and analytic lemmas, including prefix decoding from a given sufficiently accurate point, while the uniform algorithm, its success guarantee and its worst-case complexity bounds are proved analytically.
+
+The archive contains 358 public proofs. The kernel checks with `lake --wfail`, `leanchecker`, `leanchecker-paranoid` and `nanoda_bin` all passed (4/4). In the full export, `nanoda_bin` checked 49,900 declarations. The standard axioms `[propext, Classical.choice, Quot.sound]` suffice. The source audit found 0 uses of `sorry`, 0 custom axioms and 0 uses of `native_decide`.
+
+In the [archive](ExactParallelSFMLean_4K.tar.gz), `ExactParallelSFMLean/SpecGate.lean` gives the full statement in `headline_theorem2` and the decision bound in `headline_theorem2_decision`. The hypothesis on the point used for prefix decoding appears in `headline_section2_prefix_decoding`.
