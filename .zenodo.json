@@ -2,9 +2,10 @@
   "title": "Exact Parallel Submodular Function Minimization",
   "upload_type": "publication",
   "publication_type": "preprint",
-  "publisher": "Zenodo",
-  "version": "2.1.0",
-  "publication_date": "2026-12-22",
+  "version": "3.0.0",
+  "publication_date": "2026-12-25",
+  "access_right": "open",
+  "license": "CC-BY-4.0",
   "creators": [
     {
       "name": "Peng, Qian",
@@ -17,24 +18,12 @@
       "affiliations": []
     }
   ],
-  "description": "<p>How many batches of exact subset evaluations suffice to minimize an integer submodular function on n elements with values in [−M, M]? Write D = n + 2, L = log D and s = min{D², 3 + ⌈log<sub>D</sub>(2M)⌉}. A uniform randomized algorithm uses O(√n L<sup>13/4</sup> s) adaptive rounds and polynomially many queries in n alone. On every execution, its sequential bit time is polynomial in n and log(2M). With probability at least 0.99 it returns the minimum value, a minimizing set and all minimizers in the form of fixed bits and implications.</p>\n<p>Simultaneously prescribing pairs of membership bits reduces the oscillation on a ring while preserving every minimizer. Rounding at the parent scale lets each phase use the same precision. We prove a value-only Gaussian optimization bound for the resulting penalized Lovász extension and give a finite bit implementation.</p>\n<p>For each fixed a ≥ 1 and batch size at most n<sup>a</sup>, distinguishing minimum zero from minimum one with success at least 2/3 requires Ω<sub>a</sub>(n/log n) rounds already when log<sub>2</sub> M is of order n/log n. Bounding the marginal of each later element by its own block scale gives an interpolation to the cube-root lower bound at linear range.</p>\n<p>Lean 4 proves both range bounds of Theorem 2 for distinguishing minimum zero from minimum one on nonnegative integer submodular inputs by randomized algorithms of width at most n<sup>a</sup>, with unrestricted local computation and success probability at least 2/3 on each promised input. The formalization allows arbitrary probability spaces with measurable success events, proves the weighted construction, exact adaptive simulation, concentration and packing estimates, and covers normalized signed inputs after a public shift and minimizer search up to one extra evaluation round. For Theorem 1, Lean verifies selected ring reduction, rounding and analytic lemmas, including prefix decoding from a given sufficiently accurate point, while the uniform algorithm, its success guarantee and its worst-case complexity bounds are proved analytically.</p>\n<p>The archive contains 358 public proofs. The kernel checks with <code>lake --wfail</code>, <code>leanchecker</code>, <code>leanchecker-paranoid</code> and <code>nanoda_bin</code> all passed (4/4). In the full export, <code>nanoda_bin</code> checked 49,900 declarations. The standard axioms <code>[propext, Classical.choice, Quot.sound]</code> suffice. The source audit found 0 uses of <code>sorry</code>, 0 custom axioms and 0 uses of <code>native_decide</code>.</p>",
-  "language": "eng",
+  "description": "<p>For submodular functions on n elements with polynomially bounded integer values, we recover all minimizers with probability at least 0.99 in O(√n log<sup>13/4</sup> n) adaptive rounds of exact subset evaluations. For an arbitrary binary bound M ≥ 1 on absolute values, the round bound increases by a factor of O(min{n<sup>2</sup>, 1 + log<sub>n</sub>(2M)}) for n ≥ 2, with total queries polynomial in n alone and sequential bit time polynomial in n and log(2M) on every run. At width n<sup>a</sup> (fixed a ≥ 1), distinguishing minimum 0 from 1 with success ≥ 2/3 can require Ω<sub>a</sub>(n / log n) rounds at log<sub>2</sub> M = Θ<sub>a</sub>(n / log n), interpolating down to Ω<sub>a</sub>((n / log n)<sup>1/3</sup>) at M = n.</p><p>For real-valued submodular functions determined by counts in p unknown parts, we find a minimizer in O(p<sup>7</sup>) rounds using O(p<sup>9</sup> + n<sup>2</sup> p<sup>2</sup>) deterministic queries or O(p<sup>9</sup> + n p<sup>2</sup> log(p+1)) queries with success probability at least 0.99, without knowing p in advance (Theorems 3 and 4).</p>",
   "keywords": [
     "submodular function minimization",
     "parallel algorithms",
-    "adaptive query complexity",
-    "bit complexity",
-    "value oracles",
-    "ring families",
-    "Gaussian smoothing",
-    "oracle lower bounds"
-  ],
-  "related_identifiers": [
-    {
-      "identifier": "https://github.com/zxcipo753/exact-parallel-submodular-minimization",
-      "relation": "isSupplementedBy",
-      "scheme": "url",
-      "resource_type": "software"
-    }
+    "adaptive complexity",
+    "lower bounds",
+    "combinatorial optimization"
   ]
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Finite adversarial checks. Python 3.8+, standard library, deterministic workloads.
 The rescaled Gaussian experiments adapt the shrinking-frame tests of Peng and Wu
-(doi:10.5281/zenodo.25423143). No external modules or input files are used.
+(doi:10.5281/zenodo.25499982). No external modules or input files are used.
 These tests do not run the asymptotic algorithm or certify the analytic proof.
 """
 
@@ -2817,7 +2817,318 @@ def finite_row_checks():
         STATS["dyadic_row_sums"] += 1
 
 
+def small_dual(f, classes):
+    """Direct rational vertex enumeration on at most three quotient elements."""
+    q = len(classes)
+    masks = [sum(1 << i for i in C) for C in classes]
+    sets = [sum(masks[j] for j in range(q) if b >> j & 1)
+            for b in range(1 << q)]
+    best = min(sets, key=f.__getitem__)
+    greedy = {}
+    for order in itertools.permutations(range(q)):
+        y = [0] * q
+        s = 0
+        for j in order:
+            y[j] = f[s | masks[j]] - f[s]
+            s |= masks[j]
+        greedy[order] = y
+    # A vertex in a sign cell with h positive weights has h-1
+    # independent zero coordinates in addition to sum(weights)=1.
+    for h in range(1, q + 1):
+        for orders in itertools.combinations(greedy, h):
+            for zeros in itertools.combinations(range(q), h - 1):
+                a = [[Rat(1)] * (h + 1)]
+                a.extend([[Rat(greedy[o][j]) for o in orders] + [Rat(0)]
+                          for j in zeros])
+                for j in range(h):
+                    pivot = next((r for r in range(j, h) if a[r][j]), None)
+                    if pivot is None:
+                        break
+                    a[j], a[pivot] = a[pivot], a[j]
+                    a[j] = [z / a[j][j] for z in a[j]]
+                    for r in range(h):
+                        if r != j:
+                            a[r] = [z - a[r][j] * v for z, v in zip(a[r], a[j])]
+                else:
+                    w = [row[-1] for row in a]
+                    if min(w) <= 0:
+                        continue
+                    x = [sum(t * greedy[o][j] for t, o in zip(w, orders))
+                         for j in range(q)]
+                    if sum(min(0, z) for z in x) == f[best] - f[0]:
+                        STATS["dual_support_%d" % h] += 1
+                        return best, orders, x
+    raise AssertionError("missing dual certificate")
+
+
+def partition_example(f, types):
+    """Run the deterministic procedure, using the true types only in assertions."""
+    n = len(types)
+    vertices = range(n)
+    p = len(set(types))
+    excluded = {}
+    reps = [0]
+
+    def swap(s, u, v):
+        return s ^ ((1 << u) | (1 << v)) if (s >> u ^ s >> v) & 1 else s
+
+    def exclude(a, b, s):
+        require(f[s] != f[swap(s, a, b)] and types[a] != types[b])
+        excluded[a, b] = excluded[b, a] = s
+
+    def test(orders):
+        for order in orders:
+            prefix = 0
+            for j in order:
+                C = classes[j]
+                m = len(C)
+                for length in range(1, m):
+                    row = [prefix | sum(1 << z for z in (C + C)[i:i + length])
+                           for i in range(m)]
+                    for i, s in enumerate(row):
+                        if f[s] != f[row[(i + 1) % m]]:
+                            return s, C[i], C[(i + length) % m], reps[j]
+                prefix |= sum(1 << z for z in C)
+        return None
+
+    for _ in range(p):
+        require(len({types[r] for r in reps}) == len(reps))
+        b = reps[-1]
+        for a in reps[:-1]:
+            s = excluded[a, b]
+            D = s & ~((1 << a) | (1 << b))
+            A, B = D | (1 << a), D | (1 << b)
+            require(f[A] != f[B])
+            for z in vertices:
+                if z in (a, b):
+                    continue
+                if D >> z & 1:
+                    t = (D ^ (1 << z)) | (1 << a) | (1 << b)
+                    u, v = b, a
+                    STATS["inside_comparisons"] += 1
+                else:
+                    t = D | (1 << z)
+                    u, v = a, b
+                    STATS["outside_comparisons"] += 1
+                if f[t] != f[A]:
+                    exclude(z, u, A)
+                if f[t] != f[B]:
+                    exclude(z, v, B)
+        choices = [[a for a in reps if (z, a) not in excluded] for z in vertices]
+        require(all(len(c) <= 1 for c in choices))
+        if [] in choices:
+            reps.append(choices.index([]))
+            STATS["no_choice"] += 1
+            continue
+        classes = [tuple(z for z in vertices if choices[z] == [a]) for a in reps]
+        require(all(a in C for a, C in zip(reps, classes)))
+        STATS["split_classes"] += int(any(
+            types[i] == types[j] and choices[i] != choices[j]
+            for i, j in itertools.combinations(vertices, 2)))
+        best, orders, x = small_dual(f, classes)
+        witness = test(orders)
+        if witness is None:
+            require(f[best] == min(f))
+            y = [None] * n
+            for j, C in enumerate(classes):
+                for z in C:
+                    y[z] = x[j] / len(C)
+            for s, value in enumerate(f):
+                require(sum(y[i] for i in vertices if s >> i & 1) <= value - f[0])
+            STATS["partition_minima"] += 1
+            return
+        s, u, v, a = witness
+        require(f[s] != f[swap(s, u, v)])
+        if a in (u, v):
+            w = u if v == a else v
+            exclude(w, a, s)
+        else:
+            STATS["three_swaps"] += 1
+            for w in (u, v, u):
+                t = swap(s, w, a)
+                if f[s] != f[t]:
+                    exclude(a, w, s)
+                    break
+                s = t
+            else:
+                raise AssertionError("missing representative witness")
+        require(all((w, r) in excluded for r in reps))
+        reps.append(w)
+    raise AssertionError("too many representatives")
+
+
+def partition_checks():
+    for values in itertools.product((-1, 0, 1), repeat=7):
+        f = (0,) + values
+        if is_sub(f):
+            partition_example(f, (0, 1, 2))
+    rng = random.Random(181)
+    for _ in range(90):
+        types = [0, 1, 2] + [rng.randrange(3) for _ in range(rng.randrange(2, 6))]
+        rng.shuffle(types)
+        size = [types.count(i) for i in range(3)]
+        costs = [rng.randrange(-6, 7) for _ in range(3)]
+        weights = [[rng.randrange(4) for _ in range(3)] for _ in range(3)]
+        f = []
+        for s in range(1 << len(types)):
+            count = [sum(int(t == j) for i, t in enumerate(types) if s >> i & 1)
+                     for j in range(3)]
+            cut = sum(weights[i][j] * count[i] * (size[j] - count[j])
+                      for i in range(3) for j in range(3))
+            f.append(9 + dot(costs, count) + cut)
+        require(is_sub(f))
+        partition_example(f, types)
+    # A three-type table in which the witness sets have a common element.
+    f = [bin(s).count("1") * (4 - bin(s).count("1")) + (s in (6, 12))
+         for s in range(16)]
+    require(is_sub(f))
+    partition_example(f, (0, 1, 2, 1))
+    require(STATS["dual_support_2"] and STATS["three_swaps"])
+    require(STATS["no_choice"] and STATS["inside_comparisons"])
+
+
+def recovery_checks():
+    for r, g in ((16, 4), (20, 16), (28, 8)):
+        m = 32 * r * g
+        K = 2048 * r * r
+        for bit in (0, 1):
+            for A, weights, y, child in ((1, [], [], bit),
+                                         (K, [1], [(0, r * m)], g // 2)):
+                def value(x):
+                    return low_block(x, g, A, weights, y, child)
+                for i in range(r - 1):
+                    for offset in (0, 1, 2):
+                        x = [0] * i + [m * (5 + (j + offset) % 3) // 8
+                                       for j in range(i, r)]
+                        for j in range(i, r):
+                            for change in (-1, 1):
+                                z = list(x)
+                                z[j] += change
+                                require(value(z) - value(x) ==
+                                        (0 if j == i else -A * change))
+                                STATS["toggle_comparisons"] += 1
+    # A full pool can hide the boundary after the first part.
+    x = [0] + [2048] * 15
+    for j in range(1, 16):
+        z = x[:]
+        z[j] -= 1
+        require(low_block(z, 4, 1, [], [], 1) == low_block(x, 4, 1, [], [], 1) + 1)
+
+    # Nonuniform regular prices, one terminal block. Use the joint
+    # minimum over all state pairs, retaining ties. Indices start at 0.
+    rng = random.Random(182)
+    r, m, k, sigma = 16, 64, 2, 30
+    for _ in range(8):
+        prices = [m * (r - u) // 2 + rng.randrange(-7, 8) for u in range(r)]
+        prices[-1] = m // 2 + rng.randrange(4)
+        states = [[(r, 0), (r - 1, sigma)] + [(u, prices[u])
+                  for u in range(j, r, 2)] for j in (0, 1)]
+        pairs = list(itertools.product(*states))
+        for (u, a), (v, b) in pairs:
+            floor = a + b + m - 2 * sigma - (r - max(u, v)) * m
+            require(floor >= (0 if u == v == r - 1 else 2))
+
+        def costs(x, bit=0):
+            cnt = [sum(x[u:]) for u in range(r + 1)]
+            return [sum(x) + a + b + m - 2 * sigma - cnt[u] - cnt[v] +
+                    bit * (u == r - 1) for (u, a), (v, b) in pairs]
+
+        for _ in range(80):
+            level = rng.randint(27, 40)
+            x = [rng.randint(level - 4, level + 4) for u in range(r)]
+            x[-1] = rng.randint(sigma + 1, m - 1)
+            z = list(x)
+            z[k] -= 1
+            z[-1] += 1
+            c = costs(x)
+            if min(c) == min(costs(z)):
+                for score, ((u, a), (v, b)) in zip(c, pairs):
+                    if score == min(c):
+                        require(u <= k and v <= k)
+                        require((r - max(u, v) - 1) * m <=
+                                sum(x[u:-1]) + sum(x[v:-1]))
+                STATS["oriented_agreements"] += 1
+            else:
+                require(min(costs(z)) < min(c))
+                STATS["oriented_disagreements"] += 1
+            i = rng.randrange(r - 1)
+            x = [0] * i + [rng.randint(1, m // 2) for j in range(i, r - 1)]
+            x.append(rng.randint(m // 2 + 3, m))
+            bit = rng.randrange(2)
+            base = min(costs(x, bit))
+            for j in (i, r - 1):
+                z = x[:]
+                z[j] -= 1
+                delta = min(costs(z, bit)) - base
+                require(delta == 1 if j == r - 1 else delta <= 0)
+            STATS["pool_witnesses"] += 1
+    require(STATS["oriented_agreements"] and STATS["oriented_disagreements"])
+
+
+def permutation_moments():
+    """Enumerate small ordered populations, checking the clipped-sum proof."""
+    for m in range(2, 11):
+        for raw in itertools.combinations_with_replacement(range(4), m):
+            y = raw[::-1]
+            for s in range(1, m // 2 + 1):
+                k = m // (2 * s)
+                w = [min(y[k-1], max(value, y[m-k])) for value in y]
+                z = [m * value - sum(w) for value in w]
+                u = sum(a**2 for a in z)
+                v = sum(a**4 for a in z)
+                require(k * v <= u*u)
+                total = math.comb(m, s)
+                a, b, c, d = [math.comb(m - j, s - j) if j <= s else 0
+                              for j in range(1, 5)]
+                vals = []
+                good = avoid = joint = 0
+                for J in itertools.combinations(range(m), s):
+                    Z = sum(z[j] for j in J)
+                    vals.append(Z)
+                    moved = y[0] + sum(y[j] for j in J[1:])
+                    success = moved * m >= s * sum(y)
+                    good += int(success)
+                    if J[-1] <= m - k:
+                        avoid += 1
+                        joint += int(Z >= 0)
+                        require(success or Z < 0)
+                require(len(vals) == total and sum(vals) == 0)
+                require(sum(x**2 for x in vals) == (a - b) * u)
+                require(sum(x**4 for x in vals) ==
+                        (a - 7*b + 12*c - 6*d) * v + 3*(b - 2*c + d) * u**2)
+                require(joint * total >= avoid * sum(x >= 0 for x in vals))
+                require(2 * avoid >= total and 4096 * good >= total)
+                STATS["finite_population_moments"] += 1
+                STATS["ordered_subsets"] += total
+    # Check both end moves directly for every ternary submodular table
+    # passing the deterministic tests in a three-element context.
+    for vals in itertools.product((-1, 0, 1), repeat=7):
+        f = (0,) + vals
+        if not is_sub(f):
+            continue
+        for m in (2, 3):
+            full = (1 << m) - 1
+            for A in ([0, 4] if m == 2 else [0]):
+                h = [f[A | i] - f[A] for i in range(full + 1)]
+                for signs in (h, [h[full ^ i] - h[full] for i in range(full + 1)]):
+                    if len({signs[1 << j] for j in range(m)}) != 1:
+                        continue
+                    for order in itertools.permutations(range(m)):
+                        y = []
+                        P = 0
+                        for j in order:
+                            y.append(signs[P | (1 << j)] - signs[P])
+                            P |= 1 << j
+                        for T in range(1, full + 1):
+                            J = [i for i, j in enumerate(order) if T >> j & 1]
+                            require(signs[T] >= y[0] + sum(y[i] for i in J[1:]))
+                            STATS["first_move_bounds"] += 1
+
+
 def main():
+    permutation_moments()
+    partition_checks()
+    recovery_checks()
     finite_row_checks()
     interior_counts()
     rng = random.Random(172)

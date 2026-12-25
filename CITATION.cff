@@ -1,43 +1,23 @@
-cff-version: 1.2.0
-message: "Please cite the paper when using these results or the accompanying verification script."
+cff-version: "1.2.0"
+message: "If you use or cite this work, please use the metadata below."
+type: article
 title: "Exact Parallel Submodular Function Minimization"
-version: "2.1.0"
-doi: "10.5281/zenodo.25476887"
-repository-code: "https://github.com/zxcipo753/exact-parallel-submodular-minimization"
-date-released: "2026-12-22"
 authors:
-  - given-names: Qian
-    family-names: Peng
-    email: qianpeng@student.unimelb.edu.au
+  - family-names: "Peng"
+    given-names: "Qian"
     orcid: "https://orcid.org/0009-0009-2486-2485"
-  - given-names: Peiwei
-    family-names: Wu
+    email: "qianpeng@student.unimelb.edu.au"
+  - family-names: "Wu"
+    given-names: "Peiwei"
     orcid: "https://orcid.org/0009-0008-3096-1669"
-contact:
-  - given-names: Qian
-    family-names: Peng
-    email: qianpeng@student.unimelb.edu.au
+version: "3.0.0"
+doi: "10.5281/zenodo.25625270"
+date-released: "2026-12-25"
+license: "CC-BY-4.0"
+repository-code: "https://github.com/zxcipo753/exact-parallel-submodular-minimization"
 keywords:
-  - submodular function minimization
-  - parallel algorithms
-  - adaptive query complexity
-  - bit complexity
-  - value oracles
-  - ring families
-preferred-citation:
-  type: unpublished
-  title: "Exact Parallel Submodular Function Minimization"
-  authors:
-    - given-names: Qian
-      family-names: Peng
-      email: qianpeng@student.unimelb.edu.au
-      orcid: "https://orcid.org/0009-0009-2486-2485"
-    - given-names: Peiwei
-      family-names: Wu
-      orcid: "https://orcid.org/0009-0008-3096-1669"
-  year: 2026
-  date-published: "2026-12-22"
-  version: "2.1.0"
-  doi: "10.5281/zenodo.25476887"
-  publisher:
-    name: Zenodo
+  - "submodular function minimization"
+  - "parallel algorithms"
+  - "adaptive complexity"
+  - "lower bounds"
+  - "combinatorial optimization"

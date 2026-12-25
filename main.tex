@@ -39,55 +39,72 @@
 \newcommand{\topic}[1]{\par\smallskip\noindent\emph{#1.}\enspace}
 \title{\bfseries\LARGE Exact Parallel Submodular Function Minimization}
 \author{Qian Peng\thanks{Corresponding author. \href{mailto:qianpeng@student.unimelb.edu.au}{qianpeng@student.unimelb.edu.au}.} \and Peiwei Wu}
-\date{December 21, 2026; expanded December 22, 2026}
+\date{December 21, 2026; expanded December 25, 2026}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-We minimize an integer submodular function on $n$ elements with values
-in $[-M,M]$ by asking for exact subset values in parallel. Write
-$D=n+2$, $L=\log D$ and $s=\min\{D^2,3+\lceil\log_D(2M)\rceil\}$.
-A uniform randomized algorithm uses $O(\sqrt n\,L^{13/4}s)$ adaptive
-rounds, $D^{O(1)}$ total queries and sequential bit time polynomial in
-$n$ and $\log(2M)$ on every execution. With probability at least $0.99$
-it returns the minimum, a minimizing set and a representation of all
-minimizers by implications and fixed coordinates. The round bound grows
-at most linearly in $\log(2M)$ and is capped at $O(n^{5/2}L^{13/4})$.
-By imposing pairs of membership constraints in parallel, we reduce each
-scale to minimizing a penalized Lov\'asz extension at a precision that
-depends only on $n$.
+For submodular functions on $n$ elements with polynomially bounded integer values,
+we recover all minimizers with probability at least $0.99$ in
+$O(\sqrt n\log^{13/4}n)$ adaptive rounds of exact subset evaluations.
+For an arbitrary binary bound $M\ge1$ on absolute values, the round
+bound increases by a factor of $O(\min\{n^2,1+\log_n(2M)\})$ for $n\ge2$.
+The total number of queries is polynomial in $n$ alone, and sequential
+bit time is polynomial in $n$ and $\log(2M)$ on every run.
+Simultaneous membership constraints let us reduce the range while
+keeping the precision of each continuous problem independent of $M$.
 
-Conversely, for fixed $a\ge1$ and width at most $n^a$, distinguishing
-minimum zero from minimum one requires $\Omega_a(n/\log n)$ rounds
-already at $\log_2 M=\Theta_a(n/\log n)$. We give an interpolation
-down to linear range. Bounding the marginals separately in each hidden
-block makes the extra bits per block depend only on the number of parts.
+At width $n^a$ for fixed $a\ge1$, distinguishing minimum zero from
+minimum one with success at least $2/3$ on each input can require
+$\Omega_a(n/\log n)$ rounds already at $\log_2 M=\Theta_a(n/\log n)$.
+We interpolate down to $\Omega_a((n/\log n)^{1/3})$ at $M=n$.
+At this range the lower and upper exponents are $1/3$ and $1/2$.
+
+For real-valued submodular functions determined by counts in $p$
+unknown parts, we find a minimizer in $O(p^7)$ rounds. The query
+bound is $O(p^9+n^2p^2)$ deterministically and
+$O(p^9+np^2\log(p+1))$ with success probability at least $0.99$.
+Neither algorithm is given $p$. A failed optimality test on a guessed
+partition identifies a representative of a new part.
 \end{abstract}
 
 \section{Introduction}\label{sec:intro}
-A batch of subset evaluations can test all single-element changes to a set.
-How much can it reveal about \emph{all} the sets of minimum cost? The answer
-depends on what one asks for in parallel. We impose one inclusion and one
-exclusion in every feasible way. Even approximate solutions to the resulting
-problems tell us which implications we can safely impose on the minimizers.
-The same answers also reduce the range of values on the remaining family.
-This second effect lets us use the same precision at every stage, even if two
-values in the original table differ by one in their last binary digit.
+When does the magnitude of an integer matter to an algorithm that
+receives it in a single oracle reply? In parallel submodular minimization,
+the magnitude can determine how many times the algorithm must wait for
+answers. On $n$ elements, polynomially bounded values allow a square-root
+number of rounds up to logarithms. With $O(n/\log n)$ bits per value,
+a function can conceal a sequence of decisions that requires
+$\Omega(n/\log n)$ rounds at any fixed polynomial width.
+
+There is a second parameter behind this contrast. Several lower bounds
+hide an ordered partition and return a function of the counts in its
+parts. If the partition were known, contracting it would suffice to find
+a minimizer. We show that the number of parts alone controls the number
+of rounds even when the partition is hidden. The algorithm tests whether
+a solution found after contraction is valid on the original ground set.
+It can stop before it learns all the parts. Even a single exceptional
+element can evade random prefix queries. Checking singletons and their
+complements lets us handle parts of every size at a cost linear in $n$
+for fixed $p$.
 
 \subsection{Model and results}
 Throughout, $\log$ denotes the natural logarithm unless a base is indicated.
-Let $V=[n]$ and let $f:2^V\to\Z$ satisfy
+Let $V=[n]$ and let $f$ be a set function satisfying
 \[
  f(X)+f(Y)\ge f(X\cap Y)+f(X\cup Y)\qquad (X,Y\subseteq V).
 \]
-We are given an integer $M\ge1$ in binary with $|f(X)|\le M$ for all $X$.
+For the range bounds $f$ is integer valued and we are given an integer
+$M\ge1$ in binary with $|f(X)|\le M$ for all $X$.
 The offset $f(\varnothing)$ is arbitrary. The only access to $f$ is by
 submitting a subset and receiving its exact value. In a round the whole list
 of subsets is fixed before any reply to that list. The width is the largest
 list size. The input is fixed independently of the algorithm's private coins.
+A round bound is a worst-case cap. In lower bounds the coin space can
+be any probability space with measurable success events.
 
-Replies use ordinary signed binary notation of length $O(1+\log(2M))$.
+Integer replies use ordinary signed binary notation of length $O(1+\log(2M))$.
 We charge for random bits, writing the queries, reading the replies and all
 local computation. The oracle's private cost of generating a reply is excluded.
 We count adaptive rounds separately from sequential bit time. We make no
@@ -141,9 +158,12 @@ $2/3$ on each input, requires
                   \quad\text{adaptive rounds}.\ }
 \]
 For $C'_a L_2\le M\le n$ the bound is $\Omega_a((M/L_2)^{1/3})$ for a
-constant $C'_a$. The bounds apply to finding a minimizing set up to one
-extra evaluation round. They also hold for normalized signed inputs after
-a public shift of the decision values.
+constant $C'_a$. For each such $n,M,a$ there is a public
+integer $d\in[0,M]$ for which
+the same bounds hold on signed inputs with $f(\varnothing)=0$,
+$|f|\le M$ and decision values $-d,1-d$. In either model the corresponding
+lower bound applies to $R+1$ if an $R$-round algorithm finds a minimizing
+set with probability at least $2/3$ on every input in the range.
 \end{theorem}
 
 The lower bound allows arbitrary local computation. For bit lengths
@@ -161,8 +181,42 @@ $\log_2 M\asymp n/\log n$ & $\Omega_a(n/\log n)$\\
 \bottomrule
 \end{tabular}
 \end{center}
-In particular no uniform power saving over linear depth holds for every
-range. At polynomial range the gap between exponents $1/3$ and $1/2$ remains.
+Thus no fixed power saving over linear depth can hold across all
+ranges. At $M=n$, the lower and upper exponents here are $1/3$ and $1/2$.
+
+\intro{Unknown parts}
+Call $f$ \emph{partition submodular} with $p$ parts if it is submodular
+and some partition of $V$ into $p$ nonempty parts makes $f(S)$ a function
+only of the $p$ intersection sizes. The only oracle is still $S\mapsto f(S)$.
+Chakrabarty, Chen and Khanna \cite[\S6]{CCK} ask whether the round count
+can be polynomial in $p$ independently of $n$.
+
+\begin{theorem}[Hidden partitions]\label{thm:partition}
+For real-valued partition submodular functions with $p$ parts, the
+minimum and a minimizing set can be found in $O(p^7)$ rounds.
+The total query bounds are
+\[
+ \begin{array}{ll}
+ O(p^9+n^2p^2)&\text{deterministically},\\
+ O(p^9+np^2\log(p+1))&\text{with success probability at least $0.99$.}
+ \end{array}
+\]
+Neither the partition nor $p$ is given. The bounds hold on every run.
+Local work is polynomial in $n$ in exact arithmetic with comparisons.
+For rational values it takes polynomial bit time in $n$ and the maximum
+reply length. The deterministic algorithm can represent all minimizers
+in the same round bound with at most $(n+2)^2$ times as many queries.
+\end{theorem}
+
+This answers the round question deterministically. CCK also ask about
+$O(n+\poly(p))$ and $O(n\cdot\poly(p))$ queries \cite[\S6]{CCK}.
+The randomized bound achieves the second target. The first would
+require removing the dependence on $p$ from the coefficient of $n$.
+CCK describe an $O(n)$-query algorithm for their own lower-bound
+instances. On the family used for Theorem~\ref{thm:lower}, the round
+complexity is linear in the number of parts. Theorem~\ref{thm:limits}
+examines how far the same conclusion extends to other prices and block
+sizes.
 
 \subsection{Comparison with earlier bounds}
 In their NeurIPS 2023 paper, Chakrabarty, Graur, Jiang and Sidford (CGJS)
@@ -172,17 +226,31 @@ $\OO(n^{1/3}M^{2/3})$ rounds and $\OO(n^2M^2)$ queries. The other uses
 two rounds and $O(n^{M+1})$ queries. Tildes suppress logarithmic factors.
 For our inputs, one query gives $f(\varnothing)$. Subtracting this value
 preserves the minimizers and gives the normalized bound $2M$.
-Their first question in \cite[\S4]{CGJS23} asks for sublinear dependence
-on $n$ with polylogarithmic dependence on $M$. For sparse minimizers the
+Theorem~\ref{thm:upper} answers their first question in
+\cite[\S4]{CGJS23} by giving sublinear dependence on $n$ and
+polylogarithmic dependence on $M$. For sparse minimizers the
 parallel result of Graur, Jiang and Sidford \cite[Theorem 1.1]{GJS} has
 a seventh power of the sparsity bound. We impose no sparsity condition.
 
-Our earlier bounds for this problem already answered the first CGJS question
-affirmatively. In the present notation they are $O(n^{2/3}L^4s)$ rounds with uniform polynomial bit time,
-and $O(\sqrt n\,(2n)^{1/k}L^{50}s)$ rounds at width $D^{O(k)}$ with
-finite advice and unrestricted local work, for integers
-$1\le k\le\ceil{\log(2n)}$. Theorem~\ref{thm:upper} attains the square-root
-exponent with a fixed polynomial query bound and uniform bit time.
+\par\medskip\noindent\textbf{Which comparison is relevant?}\enspace
+For a fixed polynomial range, the dependence on $M$ in the first CGJS
+bound can dominate its smaller power of $n$. Our bound has a smaller
+power of $n$ for $M=n^c$ with fixed $c>1/4$, whereas for $0<c<1/4$
+the CGJS bound for one minimizer has a smaller power. For constant $M$
+their two-round algorithm is preferable. More generally, a bound for
+one minimizer can be used on all feasible pins in parallel to recover
+the entire minimizing family, at a polynomial increase in width and
+with amplification when necessary.
+
+The total number of queries is a different objective. For example,
+Ene and Nguyen \cite[Theorem~1 and \S8]{EN} give a strongly polynomial
+algorithm using $O(n^2\log n)$ evaluations. Their accounting includes
+a sequence of implication discoveries as well as the batches of prefix
+queries. A bound on the number of cutting planes alone does not count
+all the adaptive rounds. At the other extreme, a small number of
+separation calls can coexist with exponential local work, as in
+Jiang \cite[Corollary~1.3(b)]{Jiang}. A greedy subgradient can be nonzero even at a
+minimizer \cite[Remark~6.13]{JLSZ}.
 
 \intro{What follows from arithmetic bounds}
 The square-root round exponent itself has a short explanation in the
@@ -195,7 +263,7 @@ then gives $O(\sqrt n\,L^{13/4})$ rounds at polynomial width since
 $\log(2n^2D^{10})=O(L)$. Each run fails with probability at most $0.01$.
 Running $\ceil{12\log_{100} D}$ independent copies in parallel and taking
 the best actual pinned value after decoding gives failure at most $D^{-12}$.
-This comparison accounts for the round exponent. A bound on real arithmetic
+A bound on real arithmetic
 with unit-cost oracle comparisons leaves open the size of words needed to
 form the next batch.
 
@@ -211,20 +279,24 @@ $\poly(n)$ queries, are outside our conclusions.
 \par\medskip\noindent\textbf{How many bits force nearly linear depth?}\enspace
 At STOC~2020, Balkanski and Singer \cite{BS20} proved that submodular
 minimization requires $\Omega(\log n/\log\log n)$ rounds with polynomially
-many queries. Their STOC~2018 paper treats submodular maximization under
-a cardinality constraint.
+many queries.
 Chakrabarty, Chen and Khanna \cite[\S1, Theorem 1]{CCK}
 obtained $\Omega_a((n/\log n)^{1/3})$ rounds even for the minimum value
 at signed range $[-n,n]$. CGJS \cite[Theorem 1.2]{CGJS22} obtained
-$\Omega_a(n/\log n)$ rounds for unrestricted range. Their recursion already
+$\Omega_a(n/\log n)$ rounds for finding a minimizer at unrestricted range.
+Their recursion already
 allows integer values with $O_a(n)$ bits. Indeed, at a level with $m'$
 remaining elements the new denominator divides $8m'$ apart from the
 recursive call \cite[\S3.2, Eq.~(6)]{CGJS22}. Clearing these factors over
 $O_a(n/\log n)$ levels costs at most $(8n)^{O_a(n/\log n)}=2^{O_a(n)}$.
 
-Charging $O(\log n)$ bits for each block of a sequence of hidden partitions
-gives the earlier interpolation
-$\Omega_a(n^{1/3}\min\{\log_2 M,n\}^{2/3}/\log n)$ for $M\ge16(n+1)^2$.
+The cost of moving from one block to the next matters. Charging
+$\Theta(\log n)$ bits per block would permit on the order of
+$\min\{\log_2 M,n\}/\log n$ blocks. The resulting round bound for
+$M\ge16(n+1)^2$ would be of order
+$n^{1/3}\min\{\log_2 M,n\}^{2/3}/\log n$.
+Indeed \eqref{eq:pack} below allows this many blocks with a sufficiently
+small constant, rounding up to one if necessary.
 At $\log_2 M\asymp n/\log n$ this expression has order $n/\log^{5/3}n$.
 Theorem~\ref{thm:lower} gains a factor of order $\log^{2/3}n$ there.
 The change is to charge each later element according to the block containing
@@ -234,7 +306,10 @@ In particular, $r=16$ costs just 19 bits.
 \subsection{Structure of the arguments}
 Section~\ref{sec:ring} uses the ring-family viewpoint of Lee, Sidford and
 Wong \cite[\S15.2.1]{LSW}, Dadush, V\'egh and Zambelli \cite[\S4]{DVZ}
-and Graur, Jiang and Sidford \cite[Definition 7.1]{GJS}. The answers to
+and Graur, Jiang and Sidford \cite[Definition 7.1]{GJS}.
+Schrijver \cite[\S6]{Schrijver} gives the closure construction with
+element-specific corrections. Here one bound on the parent ring
+suffices for every pin. The answers to
 different pairs of membership constraints need not agree on a single
 minimizer. Their unions and intersections suffice. We measure the range
 once on the parent family, round every constrained function on that scale
@@ -249,11 +324,17 @@ a product of two probes with a common outer draw. It estimates a conditional
 square whose drift can be evaluated before the next prediction.
 
 Section~\ref{sec:blocks} proves the lower bound independently. A balanced
-query has exactly the same reply for both terminal bits, even though the
-bits give different optima. Section~\ref{sec:limits} shows why allowing
-arbitrary prices in the two chains still leaves a cubic cost in the number
-of parts under the same balance requirement. Section~\ref{sec:checks}
-describes the finite tests and the scope of the Lean proofs.
+query has exactly the same reply for both terminal bits even though the
+optima differ. In Section~\ref{sec:partition}, cyclic rotations lift an
+optimality certificate from a quotient. A failed equality gives a pair
+of elements of different types. We turn these pairs into representatives
+and use a random order with one element moved to the front to reduce
+the query cost. Section~\ref{sec:limits} bounds the depth achievable
+by the two suffix chains even if an arbitrary rule simulates replies from
+a bounded prefix. Lean~4 proves both rates of Theorem~\ref{thm:lower}
+and selected lemmas for Theorem~\ref{thm:upper}.
+Section~\ref{sec:checks} specifies the scope of these proofs and the
+finite checks.
 
 
 \section{Changing scale without losing minimizers}\label{sec:ring}
@@ -456,7 +537,7 @@ and scale. It must lose a pattern by the reconstruction identity. There are at m
 $R_f\le2nM/(8D)^j$, strictly below one for $j=3+\ceil{\log_D(2M)}$.
 Integrality then forces constancy. All minimizers have survived, so the
 implication graph describes exactly the minimizing family. Return a fixed
-default on inconsistency, an empty selection, an overrun or a failed
+default on inconsistency, loss of all witnesses, an overrun or a failed
 terminal test.
 
 There are at most $D^4$ continuous calls. Each entering problem is fixed
@@ -483,7 +564,8 @@ For exact real replies in $[-1,1]$ and $0<\eps\le1$, stop instead when
 $R_f\le\eps$. The initial scale is at most $2n$, so the same query bounds
 hold with $s$ replaced by $\min\{D^2,1+\ceil{\log_D(2n/\eps)}\}$.
 With the same probability the returned ring contains all minimizers and
-only $\eps$-minimizers. This statement counts queries with exact comparisons.
+only $\eps$-minimizers. Here we allow exact real arithmetic and comparisons. Only queries
+are charged.
 The finite alphabet is obtained by threshold comparisons even for real
 values. For a nonconstant table of oscillation $W$ and smallest positive
 excess $\Delta$, the initial scale is at most $nW$. Once the scale is below
@@ -585,15 +667,13 @@ $A_h=1$ and $g/2-1\ge1$. Thus every other pair costs at least
 $F_{j+1}(Y)+A_j$, whereas the double special pair costs exactly
 $F_{j+1}(Y)+A_j|X\mathbin{\triangle}P_r|$. This proves the comparisons.
 
-For $|X|\le s_{\rm b}/2$ the two zero states cost at most
-$A_j(s_{\rm b}/2+g/2)+T_j\le s_{\rm b} A_j$. For $|X|>s_{\rm b}/2$
-use starts 1 and 2. Then
-$J_{\rm b}=(2r-1)\tau+2\gamma-|X|+|X\cap P_1|$. By \eqref{eq:mass}
-and $m=32rg$ their total cost is at most
+For the range upper bound take odd start $1$ and even state $0$.
+The full suffix cancels $|X|$ for every query. Thus
 \[
- A_j\big((2r-1)\tau+2\gamma-s_{\rm b}/2+m+g/2\big)+T_j
- \le s_{\rm b} A_j.
+ F_j(X,Y)\le A_j(r\tau+\gamma+g/2)+T_j
+ < A_j s_{\rm b}/2 ,
 \]
+by \eqref{eq:mass} and $r\ge16$.
 For fixed states the two-sided marginal bounds follow from the coefficients
 on $X$, the modular branches and induction. They pass to the minimum by
 testing a minimizing state pair from each end of an edge.
@@ -717,10 +797,18 @@ the union bound along the simulated path costs at most
 $2n^{a+2}e^{-(a+6)L_2}<1/12$ for large $n$. On simultaneous balance the
 batch lists and replies agree inductively by Lemma~\ref{lem:simulation}.
 Substituting equal continuations preserves every earlier minimum, even at
-ties. The simulated decision is independent of $\chi$. Thus true success
-averaged over inputs and coins is at most $1/2+1/12=7/12$, contradicting
-a guarantee of $2/3$ for every input. One evaluation of a returned
-minimizer decides the bit whenever search succeeds.
+ties. For fixed coins the simulated decision is
+independent of $\chi$. Hence the fraction of correct true decisions
+on this finite distribution is at most $1/2+1/12=7/12$. Integrating
+the finite sum of true success indicators over the coins contradicts
+a guarantee of $2/3$ for every input. In the normalized problem the simulator subtracts the same public
+$A_1g/2$ from each answer. For search, evaluate the returned set in a
+last batch and test whether its value is the larger of the two promised
+values. The width becomes at most $\max(1,W)$ for original width $W$.
+For each fixed coin outcome the fraction of successful searches is
+bounded by the fraction of correct derived decisions, hence by $7/12$.
+Integrate only the original search indicators. Measurability of the
+derived decisions is unnecessary.
 
 \subsection{Packing the blocks}
 \begin{proof}[Completion of the proof of Theorem~\ref{thm:lower}]
@@ -760,7 +848,373 @@ as required.
 \end{proof}
 
 
+\subsection{Recovering the parts of the hard instances}\label{sec:recover}
+On this family the round bound is sharp. With the blocks and parameters
+public, all the ordered parts can be recovered in $O(hr)$ rounds,
+deterministically at width $O(n^2)$ or with probability at least $0.99$
+at width $n$. In particular these algorithms find the minimum and a
+minimizer. The unused elements are free to vary.
+
+Keep earlier blocks at their recovered last parts and later ones empty.
+If the first $i-1$ parts of the current block have been identified, let
+$U$ be what remains, with $i<r$. Taking all of $U$ can hide the next
+boundary. In the other parity chain a start at $i-1$, when available,
+can gain $m-2\tau>0$ over a start at $i+1$. Instead take a subset
+$X\subseteq U$ with
+\[
+ 5m/8\le x_t=|X\cap P_t|\le7m/8\qquad(i\le t\le r).
+\]
+Read its value and the values obtained by toggling each element of $U$.
+
+For all these queries the winning supports start at $i$ and $i+1$,
+using $\star$ in place of a regular suffix of length one. To see this,
+compare scores (counts minus prices) in each parity. Among regular starts
+the earliest one in $U$ wins. Moving it two places to the left adds at
+most $7m/8+1$ to the count at a cost $2\tau$, and further moves to the
+left add nothing. Moving to the right loses at least $5m/8-1$ per
+omitted part and saves only $\tau$. A regular suffix in $U$ of length
+at least two beats $\star$ by at least
+$5m/8-1-2\tau+\sigma_{\rm b}-\gamma$ and beats zero. These margins
+exceed $T_j/A_j$ by \eqref{eq:mass}, so the odd continuation cannot
+reverse the comparisons. In the even chain $\star$ beats a length-one
+regular suffix by $\tau+\gamma-\sigma_{\rm b}>0$ and has positive score.
+Consequently
+\[
+ F_j(X+e,\varnothing)-F_j(X-e,\varnothing)=
+ \begin{cases}0&e\in P_i,\\-A_j&e\in U\setminus P_i.\end{cases}
+\]
+Here $X+e=X\cup\{e\}$ and $X-e=X\setminus\{e\}$.
+
+Independent inclusion with probability $3/4$ meets the count condition
+except with probability at most $2r\exp(-m/32)$ by Hoeffding's inequality.
+For the chosen $g$ a union bound over at most $n$ steps suffices.
+Two rounds of width $n$ per step accommodate the toggles and the base
+value. Abort on an invalid part size. For a deterministic choice, use
+all $O(n)$ outcomes of a pairwise independent sampler at once.
+Specifically take a uniform vector in $\mathbb F_4^d$ for the least $d$
+with $(4^d-1)/3\ge n$, and include an element when its assigned linear
+form is nonzero, using pairwise nonproportional nonzero forms.
+The probability of a bad count anywhere is at most $12r/m<1/2$
+by Chebyshev's inequality. A strict majority of the outcomes therefore
+identify exactly $P_i$. After $r-1$ steps the last part is known.
+Lemma~\ref{lem:block} justifies continuing to the next block. One
+final evaluation gives the minimum.
+
+\section{Minimization with an unknown partition}\label{sec:partition}
+
+The construction in Section~\ref{sec:blocks} has $hr$ hidden parts, plus
+at most one part of unused elements. Its formulas tell us how to recognize
+the last part of a block. We now discard those formulas. We know only that
+permutations within each of $p$ unknown parts preserve $f$. Even the
+number $p$ need not be supplied.
+
+If the parts were known, we could contract them and solve one problem on
+$p$ elements. Indeed, the union of the minimizers is invariant under every
+symmetry of $f$ and hence is a union of parts \cite[Lemma~2]{CCK}.
+There is a difficulty in doing this with a guessed partition. A minimum
+over unions of its classes provides an upper bound, with no immediate
+lower bound on a set that splits a class. We will either extend a dual
+certificate to all sets or find two elements that cannot belong to the
+same part.
+
+\subsection{Testing a certificate by cyclic orders}
+
+Let $\mathcal C$ be any partition into $q$ nonempty classes. Its
+classes may split hidden parts. Define the normalized quotient
+\[
+ g(I)=f\Big(\bigcup_{C\in I} C\Big)-f(\varnothing)
+       \qquad (I\subseteq\mathcal C).
+\]
+It is submodular since expansion preserves both lattice operations.
+For an order $\pi$ of the classes, let $b^\pi_C$ be the marginal of $C$
+after its predecessors in that order. We use the following output of
+Schrijver's algorithm \cite[\S\S3--5]{Schrijver}. It gives a set $I_0$
+and a convex combination of at most $q$ greedy vectors such that
+\begin{equation}\label{eq:dual}
+ x=\sum_{\pi}\lambda_\pi b^\pi,\qquad
+ g(I_0)=\sum_{C\in\mathcal C}\min(0,x_C).
+\end{equation}
+In the terminating case of that algorithm, $I_0$ is a prefix in every
+order of positive weight and contains the negative coordinates of $x$
+and no positive ones. This gives the equality. The algorithm keeps the
+orders throughout, so finding a decomposition incurs no further queries.
+
+For each such order and class $C$, denote by $A$ the union of the classes
+before $C$. Fix a cyclic ordering of $C$. For each length $0\le k\le |C|$
+read
+\[
+ f(A\cup I)\qquad\text{for every cyclic interval $I$ of length $k$ in $C$}.
+\]
+Test whether the replies at each fixed $(A,C,k)$ agree. All tests for all
+orders use one batch.
+
+\begin{lemma}[Lifting a quotient certificate]\label{lem:cyclic}
+If all tests pass, $\bigcup_{C\in I_0} C$ minimizes $f$. If a test fails,
+two of its queries with different values are related by a transposition
+inside a class.
+\end{lemma}
+\begin{proof}
+For a fixed order $\pi$, expand each class into a linear order of its
+elements. The resulting greedy vector $y$ satisfies
+$y(S)\le f(S)-f(\varnothing)$ for every $S$ by diminishing returns.
+Average over uniform cyclic rotations within each class. The contribution
+of an element at rank $k$ in $C$ is the difference of two consecutive
+prefix values. When the tests pass this depends only on $k$ for that
+$(A,C)$. Each element takes each rank once, so its average is
+$b^\pi_C/|C|$ by telescoping. Averaging also over \eqref{eq:dual} gives
+\[
+ f(S)-f(\varnothing)\ \ge\
+ \sum_{C\in\mathcal C} x_C \frac{|S\cap C|}{|C|}
+ \ \ge\ \sum_{C\in\mathcal C}\min(0,x_C)=g(I_0).
+\]
+Only the individual interval queries were needed, since earlier classes
+are already present in full. On failure the length is strictly between
+zero and $|C|$. Two adjacent intervals around the cycle have different
+values and differ by exchanging their endpoints.
+\end{proof}
+
+\subsection{Learning representatives from failed tests}\label{sec:represent}
+
+The lifting argument works for \emph{every} guessed partition. This
+allows us to separate two tasks. We learn a growing list of elements
+known to belong to distinct parts. We can be wrong about the assignment
+of all the other elements, provided the representatives themselves have
+distinct classes.
+
+A witness against $a,b$ is a set $S$ with $f(S)\ne f((a\,b)S)$,
+where $(a\,b)$ exchanges the labels $a,b$. Such a pair is necessarily
+in different hidden parts. Keep representatives $a_1,\ldots,a_q$ and
+one witness for each pair, starting with one arbitrary representative.
+We say that $z$ is excluded from $a_i$ if we have found a witness
+against $z,a_i$.
+
+\begin{lemma}[Assigning elements]\label{lem:parts}
+One batch of $O(n)$ queries per new pair of representatives suffices
+to exclude every element from all but at most one representative.
+If a certificate test then fails inside a class, a constant number of
+further batches of $O(n)$ queries finds an element excluded from
+every representative.
+\end{lemma}
+\begin{proof}
+For a new pair $a,b$, write the witness sets as $D+a,D+b$, where
+$D$ contains neither $a$ nor $b$. If $z\notin D$ is distinct from
+$a,b$, read $f(D+z)$. It differs from at least one of the two known
+values. If $z\in D$, read $f((D-z)+a+b)$. A difference from the
+value at $D+a$ excludes $z$ from $b$, and a difference from the
+value at $D+b$ excludes it from $a$. In both cases we have an actual
+transposition witness. The representatives already exclude each other.
+These comparisons for all new pairs can be made simultaneously.
+Keep exclusions and their witnesses permanently.
+
+If any elements have no remaining choice, add just one of them
+as a representative and process its new pairs before assigning again.
+Several such elements could belong to the same new part.
+
+When each element has one choice, make those assignments. Each
+representative is assigned to itself. A failed test yields, possibly
+after a batch along a path of exchanges, unequal replies related by
+a transposition $(u\,v)$ inside the
+class of some representative $a$. If $a$ is an endpoint, the other
+endpoint can be added. Otherwise use
+\[
+ (u\,v)=(a\,u)(a\,v)(a\,u).
+\]
+The two intermediate sets in this path are known. Query them together.
+One step changes the value, excluding its other endpoint from $a$ as
+well. This gives all witnesses required to add that endpoint.
+\end{proof}
+
+For example, let $f(S)=|S|+{\bf1}\{b\in S\}$ and $D=\{z\}$ with
+$a,b,z$ distinct. Comparing $D+z$ to $D+a$ would falsely separate
+$z$ from $a$. The inside rule compares $\{a,b\}$ with $\{z,a\}$
+and $\{z,b\}$ and excludes $z$ only from $b$.
+
+\begin{proof}[Deterministic part of Theorem~\ref{thm:partition}]
+Whenever the assignment succeeds, solve the quotient and test the
+certificate by Lemma~\ref{lem:cyclic}. On failure apply
+Lemma~\ref{lem:parts} and restart. The number of representatives
+increases on each restart and is at most $p$. At $p$ representatives
+every element has its own type represented, so the assignment is
+correct and every test passes. We may stop earlier. Over the entire
+run the pair comparisons cost $O(np^2)$ queries and $O(p)$ rounds.
+
+Schrijver's algorithm on $q$ elements uses at most $q^6$ iterations
+\cite[pp.~351--352]{Schrijver}. In Case~2 of an iteration it generates
+at most $q$ new orders by moving each element of a known interval
+in turn just before its left endpoint. All their prefix values
+can be requested together in $O(q^2)$ queries. The linear algebra, choice
+of step and reduction of the convex combination use these greedy vectors
+and the stored ones. Including initialization this costs $O(q^6)$ rounds
+and $O(q^8)$ queries. The tests cost $O(q\sum_C |C|^2)$ queries per solve.
+Summing yields $O(p^7)$ rounds and $O(p^9+n^2p^2)$ queries. The only
+additional operations on oracle values are normalization and equality
+tests. The local computation is polynomial in the exact arithmetic model,
+with polynomial bit time for rational replies. To see the bit bound,
+keep the affinely independent representation in Schrijver's algorithm.
+For each fixed basis, the coefficients are affine functions of $x$.
+The exchange direction is decomposed using greedy vectors for known
+orders. By the determinant bound the coefficients in both computations
+have polynomial bit length in $q$ and the reply length. The step is
+the smaller of a multiple of one current weight and the amount that
+zeros a coordinate. Thus on the chosen branch the update of $x$ is
+affine with polynomial-size rational data. Clearing their denominators
+in common increases the bit length by at most a polynomial per step.
+Removing dependencies preserves $x$.
+
+To recover all minimizers, solve in parallel also the problems obtained
+by fixing each possible pattern from Section~\ref{sec:ring}. Remove fixed
+coordinates from the ground set, adjoining the fixed presences on every
+query. The residual parts are the nonempty traces of the old parts, so
+their number cannot increase. Empty ground sets need just one evaluation.
+A pattern occurs in a minimizer exactly when its constrained minimum
+equals the unrestricted one. The reconstruction identity now gives the
+claimed representation.
+\end{proof}
+
+
+\subsection{Linear dependence on the ground set size}\label{sec:rare}
+
+For a randomized test it suffices to lift the certificate at one fixed
+minimizer. There is a difficulty even for a single exceptional element.
+On a class of size $m$, consider
+\[
+ h(T)=m\,{\bf1}\{T\setminus\{v\}\ne\varnothing\}-|T|.
+\]
+This submodular function differs from the corresponding cardinality
+function $m\,{\bf1}\{T\ne\varnothing\}-|T|$ only at its unique minimizer
+$\{v\}$. A random prefix chain detects the difference with probability
+$1/m$. We will read every singleton and its complement. In the proof
+this lets us move the first member of \emph{any} test set to the front
+of a random order, even though we do not know that member.
+
+\begin{lemma}[Moving the first selected position]\label{lem:move}
+Let $y_1\ge\cdots\ge y_m$ be real. For a uniform $s$-subset
+$J=\{j_1<\cdots<j_s\}$ of $[m]$, with $1\le s\le m/2$ and
+$\alpha=s/m$,
+\[
+ \Pr\left\{y_1+\sum_{i=2}^s y_{j_i}\ge
+                   \alpha\sum_{j=1}^m y_j\right\}\ge 1/4096.
+\]
+\end{lemma}
+\begin{proof}
+The ordinary sum over $J$ need not have such a bound. For comparison,
+Alon, Huang and Sudakov \cite[Theorem~1.2]{AHS} give the sharp lower
+bound $\alpha$ for the ordinary centered sum when $m\ge33s^2$.
+The extra choice in our sum lets us truncate its upper tail.
+
+Set $k=\floor{1/(2\alpha)}$, so $1/(4\alpha)\le k\le1/(2\alpha)$.
+Clip the entries to $[y_{m-k+1},y_k]$, obtaining $w_1,\ldots,w_m$.
+With probability at least $1-(k-1)\alpha\ge1/2$, $J$ avoids the last
+$k-1$ positions. On this event
+\begin{align*}
+ y_1+\sum_{i=2}^s y_{j_i}&\ge \sum_{j\in J}w_j+(y_1-y_k),\\
+ \alpha\sum_j y_j&\le\alpha\sum_j w_j+\alpha(k-1)(y_1-y_k).
+\end{align*}
+It thus suffices that the clipped sum is at least its mean.
+Conditioning on avoidance can only increase this probability. Indeed
+replace the sampled positions in the last $k-1$ by uniformly chosen
+unused positions outside them. The result is uniform under avoidance
+by symmetry, and its sum cannot decrease.
+
+Write $z_i=w_i-\overline w$, where $\overline w$ is the mean,
+$U=\sum_i z_i^2$, $V_4=\sum_i z_i^4$ and $Z=\sum_{i\in J}z_i$
+for the original unconditioned draw. If $U=0$ we are done.
+Both extremes occur at least $k$ times, so $V_4\le U^2/k$.
+Let $p_i$ be the inclusion probability of $i$ specified positions,
+zero for $i>s$. Expanding by equal indices and using $\sum_i z_i=0$ gives
+\begin{align*}
+ \E Z^2&=(p_1-p_2)U\ge\alpha U/2,\\
+ \E Z^4&=(p_1-7p_2+12p_3-6p_4)V_4+3(p_2-2p_3+p_4)U^2\\
+ &\le 26\alpha V_4+12\alpha^2 U^2\le116\alpha^2 U^2 ,
+\end{align*}
+since $p_i\le\alpha^i$. As $\E Z=0$, Cauchy--Schwarz on the positive
+part followed by interpolation gives
+\[
+ \Pr(Z\ge0)\ge\frac{(\E|Z|)^2}{4\E Z^2}
+ \ge\frac{(\E Z^2)^2}{4\E Z^4}\ge\frac1{1856}.
+\]
+Multiplication by the avoidance probability proves the claim.
+\end{proof}
+
+\begin{proof}[Randomized part of Theorem~\ref{thm:partition}]
+Keep the representatives and the quotient algorithm. For each
+certificate order $\pi$ and class $C$ with predecessor union $A$,
+write $h(T)=f(A\cup T)-f(A)$ on $C$ and $m=|C|$, so $h(C)=b_C^\pi$.
+Test for equality of $h$ on queried sets of equal size in this class
+and context. Use one batch for all the following sets.
+\begin{itemize}
+\item Read every singleton and its complement in $C$.
+\item Fix an order of $C$. Read all its prefixes, and for each pair of
+adjacent positions also read the one prefix changed by swapping them.
+\item Read all prefixes of $B_q=2^{16}\ceil{\log_2(q+1)}$ fresh independent
+uniform permutations of $C$.
+\end{itemize}
+If any test fails, pass from one unequal set to the other by exchanging
+elements of their differences in pairs. One batch along this path gives
+a transposition witness. Apply Lemma~\ref{lem:parts}. As before, the
+number of representatives increases even on an unlucky run. If all
+tests pass, return the expanded quotient solution.
+
+To analyze acceptance, fix one global minimizer $S$ before the algorithm
+starts. Conditional on the history just before the batch, let $y_i$ be
+the successive increments of $h$ in the fixed order. If the deterministic
+tests pass, these increments are nonincreasing. Indeed the two possible
+next elements at any prefix of length $i-1$ in the adjacent swap test
+have the same marginal there. Adding one can only decrease the marginal
+of the other. If the random tests also pass, each sampled order has
+exactly the same sequence of increments.
+
+Put $T=S\cap C$ and $s=|T|$. We seek
+\begin{equation}\label{eq:samplelift}
+ h(T)\ge (s/m)h(C).
+\end{equation}
+This holds at $s=0,m$. For $1\le s\le m/2$, the positions of $T$ in a
+fresh order are a uniform $s$-subset. In the analysis move the first
+element of $T$ to the front. Its marginal becomes $y_1$ by the singleton
+test. The predecessor sets of all later elements of $T$ are unchanged.
+The greedy inequality for this modified order gives
+\[
+ h(T)\ge y_1+\sum_{i=2}^s y_{j_i}
+\]
+whenever the tests pass. By Lemma~\ref{lem:move} the right side reaches
+the target with probability at least $1/4096$ in each fresh draw.
+For $m/2<s<m$, use $h^*(U)=h(C\setminus U)-h(C)$ and $C\setminus T$.
+This function is submodular. Reversing each order gives profile
+$-y_m,\ldots,-y_1$ for $h^*$, and its singleton values have been read.
+The resulting inequality for $h^*$ is exactly \eqref{eq:samplelift}.
+
+If \eqref{eq:samplelift} holds in every context, diminishing returns
+along each class order and then \eqref{eq:dual} give
+\[
+ f(S)-f(\varnothing)
+ \ge\sum_\pi\lambda_\pi\sum_{C\in\mathcal C}
+      \big(f(A_{\pi,C}\cup(S\cap C))-f(A_{\pi,C})\big)
+ \ge\sum_C x_C |S\cap C|/|C|\ge g(I_0),
+\]
+where $A_{\pi,C}$ is the full predecessor union. This proves optimality.
+For fixed prior history, passing all tests despite a false inequality
+requires missing every favorable draw for that context. We never
+condition on the random replies agreeing. There are at most $q^2$
+contexts at stage $q$ and at most one visit to each $q$. The total
+error for exact draws is bounded by
+\[
+ \sum_{q\ge1}q^2 e^{-B_q/4096}
+ \le\sum_{q\ge1}(q+1)^{-14}<0.001 .
+\]
+
+The tests cost $O(qnB_q)$ queries per solve. Summing over $q\le p$
+and including representative comparisons and quotient solves gives
+$O(p^9+np^2\log(p+1))$ queries in $O(p^7)$ rounds. To generate
+permutations with bounded random bits, draw each successive index in
+a range of size $a$ by rejection from $\ceil{\log_2 a}$ bits. Cap the
+attempts per index at a sufficiently large constant times
+$\ceil{\log_2(n+2)}$ and abort on exhaustion. Since there are
+polynomially many draws and each attempt succeeds with probability at
+least $1/2$, the additional failure probability is less than $0.005$.
+\end{proof}
+
 \section{Limits of the suffix construction}\label{sec:limits}
+\subsection{A deterministic balance window}
 Could different prices for the regular states reduce the cost per block
 to order $r^2$? A necessary inequality already arises in the last block,
 where no later element has to be hidden.
@@ -804,7 +1258,249 @@ transcript agreement. Other ways to conceal a continuation remain possible.
 Lower bounds for general convex functions also need not hold for the
 particular class of Lov\'asz extensions in Section~\ref{sec:prefix}.
 
-\intro{The fixed-range regime}
+\subsection{What a bounded prefix can hide}\label{sec:prefixlim}
+
+The preceding argument tests one particular rule for answering queries.
+We next allow \emph{any} rule based on a bounded prefix. It need only
+succeed with constant probability on a whole batch. The resulting
+restriction on the number of parts will also hold when the blocks have
+different sizes and prices.
+
+Fix an integer $k\ge1$. In block $j$ allow an even number
+$r_j\ge\max(16,8k)$ of parts of even size $m_j\ge64$, an arbitrary
+integer scale $A_j\ge1$, arbitrary integer regular prices, and a common
+integer special price $0\le\sigma_j\le m_j/2$. Use \eqref{eq:rec} with
+the same supports, parity chains and three branches. Replace $g/2$ by
+$d_j=m_j-2\sigma_j$ and use
+\[
+ s_j=r_jm_j,\qquad W_j(Y)=\sum_{i>j}A_i|Y_i|,\qquad
+ T_j=\sum_{i>j}A_i s_i .
+\]
+All parameters and block locations are public, with $\sum_j s_j\le n$.
+As in Lemma~\ref{lem:block}, require for every tail $Y$ and either bit
+\begin{equation}\label{eq:conditional}
+ F_j(P_{r_j},Y)=F_{j+1}(Y)<F_j(X,Y)\qquad(X\ne P_{r_j}),
+\end{equation}
+and assume $F_1\le M$. The marginal and submodularity arguments of that
+lemma still apply, since they use only the slopes and the order of the
+supports.
+
+\intro{Prefix information}
+At the first exposure of each block, for the zero bit, require the
+following property. Fix all later partitions. For every fixed batch of
+$n$ queries to $F_j$, a simulator given that batch, the first $k$ ordered
+parts of a uniform current partition and even the entire later instance
+can reproduce the vector of exact replies with probability at least $2/3$.
+The probability is over the current partition and any independent private
+coins. The simulator receives no other information about that partition.
+The requirement concerns $F_j$ itself, before any substitution into earlier
+blocks. Section~\ref{sec:blocks} satisfies it with $k=2$ by the first
+batch of its simulation.
+
+\begin{theorem}[Limits of simulation from a bounded prefix]\label{thm:limits}
+Under these assumptions, for sufficiently large $n$,
+\[
+ \sum_j r_j =
+ \begin{cases}
+ O_k\big((n/L_2)^{1/3}(b/\ell)^{2/3}\big),&M\ge n,\\
+ O_k\big((M/L_2)^{1/3}\big),&M\le n ,
+ \end{cases}
+\]
+with the notation of Theorem~\ref{thm:lower}. Moreover, the minimum and
+a minimizer of any such instance can be found with probability at least
+$0.99$ in $O(\sum_j r_j)$ rounds of width $O(n\log n)$. This algorithm
+requires \eqref{eq:conditional} but no simulation hypothesis.
+\end{theorem}
+
+In particular, at width $n^a$ for any fixed $a>1$ and $k=2$, these
+bounds match the rates forced by the instances of
+Theorem~\ref{thm:lower} in its two ranges, up to constants. The recovery
+algorithm here uses $O(n\log n)$ queries per round. At width $n$ the
+matching assertion in Section~\ref{sec:recover} uses the specific prices
+of that construction. No linear bound in the number of parts is inferred
+for arbitrary partition submodular functions.
+
+\begin{proof}
+We first show that a simulator which sees few parts forces each part
+to be large. Then we bound the mass of subsequent blocks by comparing
+two choices of the tail.
+
+\topic{An exchange invisible to the simulator}
+Work in one block, omit $j$, let $G=F_{j+1}$ for bit zero and put
+$H=m/2$. We have $0\le G(V_{\rm tail})\le T$: start at a minimizing
+tail of value zero and add the remaining elements, using the marginal
+bounds. Also $0\le G(\varnothing)\le Ad$ by testing the two zero states
+at the empty query in \eqref{eq:conditional}.
+
+Represent a uniform ordered partition by a random permutation into slots.
+Exchange a designated slot of $P_{k+1}$ with one of $P_r$. The two
+partitions have the same law and give identical data to the simulator.
+Choose the batch by taking $n$ independent masks on the current block,
+each selecting elements independently with probability $p$, and fix
+the same tail $Y$ throughout. For a fixed pair of coupled partitions
+let $\pi_p$ be the probability that one mask gives different replies.
+It is independent of the initial permutation by relabeling. Use the same
+simulator coins in both worlds. By the guarantee on each fixed batch,
+both simulations succeed with probability at least $1/3$. Therefore
+\begin{equation}\label{eq:swap}
+ (1-\pi_p)^n\ge 1/3,\qquad \pi_p\le(\log 3)/n .
+\end{equation}
+
+Call a mask oriented if it selects the first designated element and omits
+the second. On an oriented mask, every special support and every suffix
+starting after $k+1$ gains one selected element in the exchange. All
+remaining support counts are unchanged. Thus if \emph{any} minimizing
+pair uses a gaining support, the reply strictly decreases.
+
+\topic{A necessary inequality for agreement}
+Suppose the mask is oriented, the replies agree and
+\[
+ x_r>\sigma+\max(0,G(Y)-W(Y))/A.
+\]
+Both special states beat zero in their respective chains. Consequently
+a minimizing pair consists of two regular starts $u,v\le k+1$.
+Put $l=r-u+1$, $l'=r-v+1$, $a_0=\min(l,l')$, and
+$D_0=l+l'-2$. Write $\bar x$ for the average of the counts in the two
+suffixes with the last part omitted from each, counting repetitions.
+Comparing each winner to its special state gives
+\[
+ p_u+p_v\le 2\sigma+D_0\bar x+(G(Y)-T+W(Y))/A.
+\]
+For the same pair take the full tail and set the current query to the
+intersection of the supports. By \eqref{eq:conditional},
+$p_u+p_v\ge a_0m-d+G(V_{\rm tail})/A$. Hence
+\begin{equation}\label{eq:pairtest}
+ (a_0-1)m+\frac{G(V_{\rm tail})-G(Y)+T-W(Y)}{A}\le D_0\bar x .
+\end{equation}
+For the full tail this says
+\[
+ \bar x\ge H-\frac{|l-l'|m}{2D_0}\ge H-\frac{km}{3r},
+\]
+since $D_0\ge 2(r-k-1)\ge3r/2$.
+
+\topic{The cost of hiding one exchange}
+Take the full tail and
+$\delta=\max(k/r,1/\sqrt m)\le1/8$, $p=1/2-\delta$.
+For each start $u\le k+1$ the average of $x_u,\ldots,x_{r-1}$
+has mean $pm$ and variance at most $m/[4(r-k-1)]$.
+By Chebyshev's inequality the probability that any of these averages
+exceeds $H-\delta m/2$ is at most
+$(k+1)/(r-k-1)\le3/13$.
+With probability at least $3/8-3/13$ all of them satisfy the bound
+and the first designated element is selected.
+
+Independently, the probability of omitting the second designated element
+and having $H<x_r\le H+2\sqrt m$ is at least
+$c\exp(-C m\delta^2)$ for absolute $c,C>0$. Indeed at probability $1/2$
+the upper half above the midpoint has mass at least $1/4$ by the central
+binomial coefficient bound $\binom{2t}{t}4^{-t}\le1/2$ for $t\ge1$.
+The upper tail beyond $H+2\sqrt m$ has mass at most $1/16$, and
+conditional on a count in the indicated interval the omission probability
+is at least $1/4$. The likelihood ratio for a mask of count $x$ there is
+\[
+ (1-4\delta^2)^{m/2}
+ \left(\frac{1-2\delta}{1+2\delta}\right)^{x-H}
+ \ge \exp(-4m\delta^2-16\delta\sqrt m).
+\]
+Here $\log(1-z)\ge-2z$ for $0\le z\le1/2$.
+On the joint event, agreement contradicts the full-tail inequality for
+$\bar x$. Equation~\eqref{eq:swap} therefore implies
+\begin{equation}\label{eq:sizeforced}
+ m=\Omega\big((r/k)^2\log n\big).
+\end{equation}
+
+\topic{The cost of the continuation}
+Set $e=m/(16r)$. First take the full tail with $pm=\sigma+e/2$.
+With positive probability there is an oriented mask giving agreement,
+with $x_r>\sigma$ and every average from $u\le k+1$ through $r-1$
+at most $\sigma+e$. In fact $p(1-p)=\Omega(1/r)$, and conditional on
+orientation the remaining indicators are still independent. Fixing the
+two bits changes each relevant mean by at most one. By
+\eqref{eq:sizeforced}, $e/\sqrt m\to\infty$ uniformly for fixed $k$,
+so Chebyshev gives conditional probability $1-o(1)$ for the count
+bounds. Also $(\log 3)/n=o(1/r)$ since $rm\le n$ and $m\to\infty$.
+Thus \eqref{eq:swap} leaves such a mask.
+It follows that $H-km/(3r)\le\sigma+e$, whence $d<2km/r$.
+
+Now take the empty tail with $pm=m-\sigma+e/2$. This probability is
+bounded away from zero and one by the bound on $d$.
+The same argument gives agreement with $x_r>m-\sigma$ and
+$\bar x\le m-\sigma+e$. Since $G(\varnothing)\le Ad$, the special
+states again beat zero. Apply \eqref{eq:pairtest} to this new pair to get
+\[
+ T/A\le d+|l-l'|m/2+D_0(d/2+e)
+ \le rd+km/2+2re <3km .
+\]
+Finally take the full tail with $p=3/4$. With positive probability we
+have orientation, agreement, $x_r>H$ and at least $(r-k)m/8$ omissions
+in the common suffix $P_{k+1}\cup\cdots\cup P_r$, by the same concentration
+argument. The winning pair covers that suffix twice. Each omission
+there costs $A$ above its minimum over the current set, which is at least
+$G(V_{\rm tail})$. In particular $M\ge A_1s_1/16$ in the first block.
+
+\topic{Packing unequal blocks}
+Write $B_j=A_js_j$. We have proved
+\[
+ s_j=\Omega_k(r_j^3 L_2),\qquad B_1\le16M,\qquad
+ B_{j+1}\le T_j< (3k/r_j) B_j\le 3B_j/8 .
+\]
+For $M\le n$, sum $r_j=O_k((B_j/L_2)^{1/3})$ geometrically.
+For $M\ge n$, these inequalities give
+$\sum r_j^3=O_k(n/L_2)$ and $\sum\log_2 r_j=O_k(\log_2 M)$.
+For the latter, telescope $\log_2(B_j/B_{j+1})\ge\log_2(r_j/(3k))$
+and use $B_h\ge r_h$. The cube bound also bounds the sum of logarithms,
+so $\sum\log_2 r_j=O_k(b)$. Set $z=n/(bL_2)\ge1$ and
+$R=(z\ell)^{1/3}$. For $r_j\le R$ use
+$r_j/\log_2 r_j=O(R/\ell)$ by monotonicity on $[16,R]$ and
+$\log_2(2+R)=\Omega(\ell)$. For $r_j>R$ use $r_j\le r_j^3/R^2$.
+This gives $\sum r_j=O_k(bR/\ell+n/(L_2R^2))$ as claimed.
+
+\topic{Recovering the last part}
+Use the actual bit. Write $G$ for the actual child. For the full tail,
+$G(V_{\rm tail})$ can exceed $T$ by at most one, by the same marginal
+argument starting from the optimum. Fix earlier blocks at their recovered
+last parts, so the oracle returns the present block's value by
+\eqref{eq:conditional}. Fix the later blocks full. Keep a pool $U$
+initially equal to the current block and always containing $P_r$.
+For a fair random subset $X$ of $U$ query all $X-i$ for $i\in X$.
+Discard each $i$ whose deletion value is strictly smaller than another
+deletion value in this sample. No element of $P_r$ is discarded:
+replacing an earlier element by a last-part element can only increase
+support counts and thus can only decrease the value.
+
+Let $q=|U|-m\ge2$ and fix an element $i$ of the earliest remaining
+part. With probability bounded below by an absolute constant,
+\[
+ x_r>H+2,\qquad i\in X,\qquad |X\setminus P_r|\le q/2.
+\]
+Indeed the first probability is at least $1/2-3/\sqrt{m+1}$,
+since the central mass is at most $1/\sqrt{m+1}$ by induction on
+even $m$ (its ratio from $m$ to $m+2$ is $(m+1)/(m+2)$).
+The last two conditions together have probability at least $1/8$.
+Given $i\in X$, at most $\floor{q/2}-1$ of the other $q-1$
+outsiders may be selected. By symmetry this has probability $1/2$
+for even $q$ and at least $1/4$ for odd $q\ge3$.
+Both chains then prefer the special state to zero even after deleting
+one selected last-part element. That deletion therefore raises the
+value by exactly $A$. A pair covering all of $U$ twice would cost at least
+$F_j(U,V_{\rm tail})+A(|U|-|X|)$, strictly above the double special
+cost $G(V_{\rm tail})+A|X\mathbin{\triangle}P_r|$, since
+$|U|-|X|\ge |X\mathbin{\triangle}P_r|$. Some winning support thus
+misses $i$. Deleting $i$ raises the cost by at most zero when evaluated
+at that pair, and $i$ is discarded.
+
+Take a sufficiently large constant times $\log(n+2)$ independent samples
+in the same round and combine their discards. A union bound over at most
+$n$ stages and $n$ elements per stage gives success at least $0.99$.
+On success each stage with $q\ge2$ removes the entire earliest remaining
+part. For $q=1$ test all single deletions of $U$ in one batch and take
+the unique best by \eqref{eq:conditional}. For $q=0$ the part is known.
+Cap each block at $r_j$ rounds and evaluate the recovered set once at the end.
+Unused elements may be omitted.
+\end{proof}
+
+
+\subsection{The fixed-range regime}
 A growing lower bound cannot hold for all fixed $M$ at arbitrary polynomial
 width. For completeness we give the two-round method of
 \cite[\S3]{CGJS23} with an arbitrary empty-set offset. For every $S$ of
@@ -822,85 +1518,51 @@ Hence $A(S)=X$. The query count $n^{O(M+1)}$ is polynomial for fixed $M$,
 with a degree depending on $M$.
 
 \section{Scope of the verification}\label{sec:checks}
-The companion \texttt{verify.py} tests individual identities and small
-instances. It does not run the full sampling or optimization loops of
-Appendix~A. The probability bounds for adaptive histories rely on the proofs
-in Sections~\ref{sec:ring}--\ref{sec:limits} and Appendix~A.
+The \href{https://github.com/zxcipo753/exact-parallel-submodular-minimization}{companion repository}
+contains source material for the range bounds. We distinguish the
+formal proofs, the finite tests in the accompanying script and the
+arguments in this paper.
 
-\intro{Restrictions and decoding}
-There are 168 submodular tables among the $3^7$ tables on three elements
-with empty value zero and other entries in $\{-1,0,1\}$. For each, the
-script tests all 13 feasible initial patterns. The code finds classes from
-membership columns of enumerated sets and checks implication closure against
-repeated meets and joins. The polynomial graph implementation is justified
-in Section~\ref{sec:ring}. A separate loop on the unrestricted tables
-uses a $5^3$ grid. At each $x$ it tries all consistent tie orders and
-extreme penalty slopes against \emph{one} selected comparison point $y$.
-This gives 102,816 exact supporting inequalities.
+\intro{Formal proofs}
+Lean~4 proves both rates of Theorem~\ref{thm:lower}, including the
+weighted construction, concentration, adaptive simulation and packing.
+It allows arbitrary coin spaces with measurable success events, and
+includes the public shift for normalized signed inputs and the extra
+round for search. The packing proof chooses its block count with
+different absolute constants. It certifies the asymptotic bounds.
 
-On 220 full tables the code composes the pinned quotient, corrected floor,
-clipping, prefix selection and ring update until termination. Exhaustive
-search supplies a deliberately imperfect admissible vertex, perturbed outside
-the cube, in place of the continuous optimizer. The family is compared with
-the full argmin. Of 3,383 nontrivial calls, 322 give strictly inexact pinned
-answers. Separate tests include unit gaps at integer scales up to $2^{8192}$.
+For Theorem~\ref{thm:upper}, the formal results include the reconstruction
+identity, restriction given accurate witnesses, corrected rounding,
+prefix decoding given an objective gap against a specified vertex,
+and selected analytic identities. The formalization does not assemble
+the pinned quotient and padding, construct the accurate points, or
+verify the phase loop and its $D^2$ cap. The proofs of the uniform bit algorithm, its probability
+and cost bounds, and the results on recovery, hidden partitions and
+limits of simulation are analytic.
 
-\intro{Gaussian measurements and optimization}
-The script integrates selected polynomial identities by rational moments.
-For 120 two-element rounded objectives it evaluates Gaussian expectations of
-absolute values of affine forms and compares derivatives numerically in
-mean and positive definite factor directions. It also differentiates the log
-density at a fixed observation. Four additional runs use the restriction
-$2+p(t,t)$ of genuine two-element objectives, with both signs of the full-set
-cost difference. Each run makes four temperature doublings with a scalar
-factor, using the global cube penalty and value replies. Together they give 74 acceptances and 40 separating cuts.
+\intro{Finite checks}
+On three elements the script enumerates the submodular tables with
+empty value zero and other entries in $\{-1,0,1\}$. It checks pins,
+implications and supporting inequalities, the latter against one
+comparison point per tested choice of slopes and order. In composed
+tests, enumeration provides admissible, sometimes inexact, inputs
+to the decoder. The script compares the resulting family with the
+full argmin. It also checks quotient certificates and representative
+assignments on small examples.
 
-The other 16 scalar experiments use a synthetic unit-ball extension, half
-with a slope interface. The small optimizations use a reference bin, refined
-quadrature and numerical searches. Comparing attained values gives an
-upper bound on a minimum and cannot certify optimality. Additional checks
-include rational interpolation and hinge slopes, a finite product process,
-80,000 noisy probe pairs and 8,064 two-dimensional matrix resets. Controls
-remove a term from the price, reverse the tilt, split the outer draw or
-square one noisy probe. The precision tests cover selected polynomial and
-series evaluations, cumulative rounding, dyadic row sums, projection errors
-and exponent inequalities. Substituting exponents checks the stated margins
-only for the operations included in the calculation.
-
-\intro{Hidden blocks}
-The code checks state pairs, 8,193 integer centers for $r=g=16$, marginal
-inequalities, 480 fixed-suffix comparisons, small hypergeometric masses,
-packing and \eqref{eq:obstruction}. A shuffled-partition experiment freezes
-12 batches. It places the earlier blocks at their hidden optimal counts to
-test substitution of the continuation. Of 72 queries, the 29 balanced
-active-block queries consist of 12 empty, 12 full, one singleton and four
-missing just one element. All agree for both bits. Separately, prescribed
-interior counts give 9,072 comparisons with direct joint minima, including
-36 ties, and 2,016 terminal comparisons. Some continuation costs here are
-synthetic boundary data. These tests concern exact agreement under balance.
-
-\intro{Formal verification}
-Lean~4 proves both range bounds of Theorem~\ref{thm:lower} for
-distinguishing minimum zero from minimum one on nonnegative integer
-submodular inputs by randomized algorithms of width at most $n^a$, with
-unrestricted local computation and success probability at least $2/3$ on
-each promised input. The formalization allows arbitrary probability spaces
-with measurable success events, proves the weighted construction, exact
-adaptive simulation, concentration and packing estimates, and covers
-normalized signed inputs after a public shift and minimizer search up to one
-extra evaluation round. For Theorem~\ref{thm:upper}, Lean verifies selected
-ring reduction, rounding and analytic lemmas, including prefix decoding from
-a given sufficiently accurate point, while the uniform algorithm, its
-success guarantee and its worst-case complexity bounds are proved
-analytically.
-
-The archive contains 358 public proofs. The kernel checks with
-\texttt{lake --wfail}, \texttt{leanchecker}, \texttt{leanchecker-paranoid} and
-\texttt{nanoda\_bin} all passed (4/4). In the full export,
-\texttt{nanoda\_bin} checked 49,900 declarations. The standard axioms
-\texttt{[propext, Classical.choice, Quot.sound]} suffice. The source audit
-found 0 uses of \texttt{sorry}, 0 custom axioms and 0 uses of
-\texttt{native\_decide}.
+The continuous tests include exact moment identities, numerical
+derivatives and scalar searches, some restricted to the diagonal of
+two-element objectives and others on synthetic objectives. Numerical
+search gives upper bounds on minima. These runs do not certify
+optimality or simulate the asymptotic sampling schedule. For the
+suffix chains, the balanced queries in the shuffled experiment are
+near the empty or full set. Separate tests use prescribed interior
+counts, including ties and synthetic continuation costs. The script
+also tests recovery by single-element changes. For the sampling
+argument it checks both moment identities and the effect of moving
+the first selected position by direct subset enumeration on small
+populations. The general results do not rely
+on these experiments.
 
 \par\bigskip
 \appendix
@@ -2639,10 +3301,19 @@ proof of Theorem~\ref{thm:upper}.
 \end{proof}
 
 \clearpage
+
+\paragraph*{Author contributions and use of AI.}
+Qian Peng and Peiwei Wu conceived the research program, formulated the algorithmic framework and proof strategy, reviewed the manuscript, and take full responsibility for its content. AI assistants (Antigravity and Codex) contributed to proof exploration, verification scripting, Lean~4 formalization, and manuscript preparation and editing.
+
 \pdfbookmark[1]{References}{refs}
 \begin{thebibliography}{99}
-\setlength{\itemsep}{.7em}
+\setlength{\itemsep}{.45em}
 \setlength{\parskip}{0pt}
+
+\bibitem{AHS}
+N.~Alon, H.~Huang and B.~Sudakov.
+\href{https://doi.org/10.1016/j.jctb.2011.12.002}{Nonnegative $k$-sums, fractional covers, and probability of small deviations}.
+\emph{Journal of Combinatorial Theory, Series B} 102(3), pp.~784--796, 2012.
 
 \bibitem{BS20}
 E.~Balkanski and Y.~Singer.
@@ -2672,10 +3343,25 @@ D.~Dadush, L.~A.~V\'egh and G.~Zambelli.
 \emph{Mathematics of Operations Research} 46(3), pp.~1081--1108, 2021.
 \arx{1707.05065}.
 
+\bibitem{EN}
+A.~Ene and H.~L.~Nguyen.
+\href{https://arxiv.org/abs/2610.25403}{A faster strongly polynomial time algorithm for submodular function minimization}.
+Preprint, 2026. \arx{2610.25403}.
+
 \bibitem{GJS}
 A.~Graur, H.~Jiang and A.~Sidford.
 \href{https://doi.org/10.1109/FOCS57990.2023.00126}{Sparse submodular function minimization}.
 In \emph{FOCS}, pp.~2071--2080, 2023. \href{https://arxiv.org/pdf/2309.16632}{Full text, Definition~7.1}.
+
+\bibitem{Jiang}
+H.~Jiang.
+\href{https://doi.org/10.1145/3566050}{Minimizing convex functions with rational minimizers}.
+\emph{Journal of the ACM} 70(1), Article~5, pp.~1--27, 2023. \arx{2007.01445}.
+
+\bibitem{JLSZ}
+H.~Jiang, Y.~T.~Lee, Z.~Song and L.~Zhang.
+\href{https://doi.org/10.1137/1.9781611977912.129}{Convex minimization with integer minima in $\OO(n^4)$ time}.
+In \emph{SODA}, pp.~3659--3684, 2024. Revised full text, \arx{2304.03426}.
 
 \bibitem{LSW}
 Y.~T.~Lee, A.~Sidford and S.~C.-w.~Wong.
@@ -2693,7 +3379,13 @@ pp.~235--257. Springer, 1983.
 Q.~Peng and P.~Wu.
 Sublinear-round high-accuracy parallel convex optimization via shrinking
 Gaussian frames. Zenodo preprint, 2026.
-\href{https://doi.org/10.5281/zenodo.25423143}{doi:10.5281/zenodo.25423143}.
+\href{https://doi.org/10.5281/zenodo.25499982}{doi:10.5281/zenodo.25499982}.
+
+\bibitem{Schrijver}
+A.~Schrijver.
+\href{https://doi.org/10.1006/jctb.2000.1989}{A combinatorial algorithm minimizing submodular functions in strongly polynomial time}.
+\emph{Journal of Combinatorial Theory, Series B} 80(2), pp.~346--355, 2000.
+\href{https://homepages.cwi.nl/~lex/files/minsubm6.pdf}{Full text}.
 
 \bibitem{Topkis}
 D.~M.~Topkis.
